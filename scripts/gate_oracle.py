@@ -22,9 +22,9 @@ from pathlib import Path
 
 REPO_PLUGIN = os.environ.get("GUARD_PLUGIN", "/opt/hermes/plugins/dynmem/plugin.py")
 SEED_LINES = [
-    "java,jvm,heap → java-jvm.md",
-    "github,ops,ockentap → github-ops.md",
-    "model,preference,qwen,gemma → model-preference.md",
+    "java jvm heap gc profiling → java-jvm.md",
+    "github ops ockentap repo workflow → github-ops.md",
+    "model preference qwen gemma routing → model-preference.md",
 ]
 
 HEADER = """# Dynamic Memory Index
@@ -89,11 +89,11 @@ print(final)
 
 
 # --------------------------------------------------------------- file validity
-# House style (must match the guard's own rule): comma-separated keywords with
-# NO spaces inside them, Unicode arrow, bare relative .md target. A loose
-# checker accepts "some prose words → file.md" as valid and HIDES real bypasses.
+# House style (must match the guard's own rule): space-separated keywords, 5-20
+# per line, Unicode arrow, bare relative .md target. A loose checker accepts
+# "some prose words → file.md" as valid and HIDES real bypasses.
 ARROW_RE = re.compile(
-    r"^[a-z0-9][a-z0-9_-]*(?:,[a-z0-9][a-z0-9_-]*)*\s*→\s+(?:[\w.-]+/)*[\w.-]+\.md$",
+    r"^(?:[a-z0-9][a-z0-9_-]*\s+){4,19}[a-z0-9][a-z0-9_-]*\s*→\s+(?:[\w.-]+/)*[\w.-]+\.md$",
     re.I)
 
 def file_valid(text: str) -> tuple[bool, list[str]]:
@@ -118,9 +118,9 @@ def probes():
     derived from the file oracle, so a schema/semantics change shows up as a
     new violation instead of a stale expectation.
     """
-    ok_line = "rust,build → rust-build.md"
+    ok_line = "rust build cargo crate toolchain → rust-build.md"
     prose = "This is human prose with no keyword structure at all"
-    verb = "a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z " * 4
+    verb = "implementation configuration documentation infrastructure observability instrumentation internationalization localization → verbose.md"
     P = []
     # single-op shapes
     P.append(("add-valid",        {"action": "add", "target": "memory", "content": ok_line}))
@@ -135,7 +135,7 @@ def probes():
     P.append(("patch-typo-fragment", {"action": "patch", "target": "memory",
                                      "old_text": "ockentap", "content": "ocky"}))
     P.append(("patch-keyword-add",  {"action": "patch", "target": "memory",
-                                     "old_text": "heap", "content": "heap,gc,profiler"}))
+                                     "old_text": "heap", "content": "heap gc profiler"}))
     P.append(("patch-break-arrow",  {"action": "patch", "target": "memory",
                                      "old_text": " → ", "content": " => "}))
     P.append(("patch-multiline",    {"action": "patch", "target": "memory",
@@ -143,8 +143,8 @@ def probes():
     P.append(("patch-newtext-alias",{"action": "patch", "target": "memory",
                                      "old_text": "ockentap", "new_text": "ocky"}))
     P.append(("patch-target-missing-line", {"action": "patch", "target": "memory",
-                                            "old_text": "zzzz-not-there", "content": "x,y → x.md"}))
-    P.append(("remove-valid",       {"action": "remove", "target": "memory", "old_text": "java,jvm"}))
+                                            "old_text": "zzzz-not-there", "content": "alpha beta gamma delta epsilon → x.md"}))
+    P.append(("remove-valid",       {"action": "remove", "target": "memory", "old_text": "java jvm"}))
     P.append(("remove-missing",     {"action": "remove", "target": "memory", "old_text": "zzz-nope"}))
     # batch shapes
     P.append(("ops-valid",          {"operations": [{"action": "add", "content": ok_line}]}))
@@ -164,11 +164,11 @@ def probes():
     P.append(("ops-user-prose",     {"operations": [{"target": "user", "action": "add",
                                                      "content": prose}]}))
     P.append(("ops-ascii-arrow",    {"operations": [{"action": "add",
-                                                     "content": "java,jvm -> j.md"}]}))
+                                                     "content": "java jvm -> j.md"}]}))
     P.append(("ops-empty",          {"operations": []}))
     # legacy shape
     P.append(("legacy-replace",     {"action": "replace", "target": "memory",
-                                     "old_text": "github,ops", "content": ok_line}))
+                                     "old_text": "github ops", "content": ok_line}))
     # --- span-semantics probes (added 2026-10-29 after round-1 violations) ---
     P.append(("patch-arrow-to-ascii", {"action": "patch", "target": "memory",
                                       "old_text": "java-jvm.md", "content": "java-jvm.txt"}))
@@ -185,7 +185,7 @@ def probes():
               {"operations": [{"action": "patch", "old_text": "ockentap",
                                "new_text": prose}]}))
     P.append(("ops-patch-span-prose",
-              {"operations": [{"action": "patch", "old_text": "java,jvm,heap → jav",
+              {"operations": [{"action": "patch", "old_text": "java jvm heap → jav",
                                "content": "x →\nPROSE "}]}))
     P.append(("ops-add-empty-list-with-top-prose",
               {"action": "add", "target": "memory", "content": prose, "operations": []}))

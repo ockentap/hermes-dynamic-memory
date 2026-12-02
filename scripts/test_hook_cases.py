@@ -36,7 +36,7 @@ cases = [
     ("cmd subst",          "terminal",   {"command": f"cat $({M} )"},                   True),
     ("sort -o redirect",   "terminal",   {"command": f"sort -o {M} x"},                 True),
     ("awk print-redirect", "terminal",   {"command": """awk '{print > "x"}' x | tee MEMORY.md"""}, True),
-    ("grep pattern",       "terminal",   {"command": f"grep 'kw1,kw2' {M}"},            False),
+    ("grep pattern",       "terminal",   {"command": f"grep 'kw1 kw2' {M}"},            False),
     ("write_file",         "write_file", {"path": M, "content": "x"},                   True),
     ("write_file other",   "write_file", {"path": "/tmp/other.md", "content": "x"},     False),
     # Audit-lockout regression guard: read_file carries the SAME `path` field as
@@ -64,8 +64,8 @@ sep_cases = [
     ("ruler",             "═" * 46, True),
     ("equals ruler",      "======", True),
     ("whitespace padded", "  §  ", True),
-    ("index line",        "java,jvm,heap,gc,profiling → java-performance.md", False),
-    ("line containing §", "sigma,section,§,mark,glyph → symbols.md", False),
+    ("index line",        "java jvm heap gc profiling → java-performance.md", False),
+    ("line containing §", "sigma section § mark glyph → symbols.md", False),
     ("empty",             "", False),
 ]
 print()

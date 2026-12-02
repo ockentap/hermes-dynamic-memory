@@ -7,7 +7,7 @@ Before: a neuron carried `keywords: ...` plus a `## Related memories` block of
 
 After: a neuron is a table of route lines, exactly like the index —
 
-    keyword,keyword,keyword,keyword,keyword → child.md
+    keyword keyword keyword keyword keyword → child.md
 
 and the child's keywords live on the line that points at it. Engrams lose their
 `keywords:` header (their identity is their parent's route line) and keep only

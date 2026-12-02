@@ -48,9 +48,9 @@ Built-in memory is one file injected verbatim into every prompt. Two consequence
 ```
 MEMORY.md   always in the prompt — 134 topics in ~5k tokens
   # All memories are located in: /home/you/.hermes/memories
-  telescope,mount,azimuth,dome,shutter,seeing   → observatory-mount.md
-  sourdough,starter,hydration,proof,bake,oven   → sourdough-bake.md
-  invoice,vat,quarter,ledger,receipt,deadline   → invoicing-quarterly.md
+  telescope mount azimuth dome shutter seeing   → observatory-mount.md
+  sourdough starter hydration proof bake oven   → sourdough-bake.md
+  invoice vat quarter ledger receipt deadline   → invoicing-quarterly.md
         │
         │  the model matches a line, then reads one file
         ▼
@@ -64,8 +64,9 @@ Three rules make it work:
 1. **One fact, one home.** Detail lives in a topic file; the index only says where.
 2. **One absolute path, once.** The plugin writes it into the header on first run, so entries stay
    bare filenames and the agent never has to search for the directory.
-3. **Links, not copies.** A topic file may end with `## Related memories` — at most five conditional
-   edges, followed only when the condition matches, never more than two hops.
+3. **Links, not copies.** A synapse/hub file may end with `## Related memories` — at most five
+   conditional edges, followed only when the condition matches, never more than two hops. An
+   engram (terminal detail file) must not carry the block.
 
 `dynmem` enforces the format from the hook layer: no prose in `MEMORY.md`, no shell writes to
 it, an intact header, and validated entries (Unicode arrow, bare filenames, 5–20 keywords).

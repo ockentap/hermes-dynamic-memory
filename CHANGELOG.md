@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.13.1 — 2026-12-02
+
+- **The refusal messages now match the format they enforce.** The validator has
+  rejected comma-delimited keyword lists since 2026-11-08, but every malformed-line,
+  verbose-content and write-lock message still demonstrated
+  `keyword,keyword,keyword → file.md` and `kw1,kw2,kw3 → file.md`. Those messages
+  now use the space-separated form; the literal structural template line stays
+  comma-form because the parser anchors on it.
+- **The seed template no longer ships dead examples.** `examples/MEMORY.template.md`
+  now matches the current header (path line, `!!!` marker legend, no Related-edge
+  block, no seven phantom routes). `examples/memories/MEMORY.md`, the guides and
+  the `skill/` format docs use space-separated keywords.
+- **Related edges are confined to synapses.** The docs still describe the optional
+  `## Related memories` block, but now state that an engram must not carry it.
+
 ## 1.13.0 — 2026-11-21
 
 - **Cross-line index invariants (plugin).** An index write that would give a file

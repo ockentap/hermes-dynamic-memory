@@ -93,6 +93,8 @@ index built for this benchmark averaged **7 keywords and 82 chars per line**:
 84 chars: deploy,canary,rollout,promote,threshold,rollback,ordering → cx_c3_depl...
 ```
 
+Those lines were measured under the pre-2026-11-08 comma delimiter; the swap to spaces is one character for one character, so the measured lengths carry over.
+
 Average measured keyword length is 7.6 chars, and the 12-keyword line assumes:
 `12 x 7.6` keywords `+ 11` commas `+ 4` for the arrow `+ 25` filename = **131 chars**.
 

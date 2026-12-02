@@ -4,7 +4,7 @@ The hook-layer enforcer for the dynamic-memory architecture. Location:
 `~/.hermes/plugins/dynmem/plugin.py`.
 
 **Architecture it enforces:** the index file is a flat keyword list
-(`keyword,keyword → file.md`, bare filename targets, same directory). There is
+(`keyword keyword → file.md`, bare filename targets, same directory). There is
 no separate `memory-index.md` — it was removed, and referencing it causes drift.
 
 ## Why a hook rather than documentation

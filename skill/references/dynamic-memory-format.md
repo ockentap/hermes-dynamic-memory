@@ -1,159 +1,156 @@
-# Dynamic memory — format reference
+# Dynamic Memory Format — Quick Reference
 
-## The line
+**Authoritative as of 2026-11-08.** The store is a routing tree: the index and every
+neuron are keyword tables, engrams hold the text. Earlier revisions described a separate
+`memory-index.md` or a `keywords:` header inside every topic file; neither exists.
 
-```
-keyword,keyword,keyword → file.md
-```
+## The architecture
 
-| Part | Rule | Rejected example |
+| File | Role | Format |
 |---|---|---|
-| keywords | 5–20, lowercase, comma-separated, no spaces inside a keyword; the first five are the optimizer's locked block | `Memory, Index, Tool` |
-| arrow | Unicode `→` (U+2192), single space either side | `->` |
-| target | bare `*.md` filename in the same directory | `memories/foo.md`, `~/foo.md`, `/abs/foo.md` |
-| count | exactly one line per topic file | two lines → same file |
-| content | keywords only — no prose, no parentheticals (a bare `§` line is a runtime separator, not content — see below) | `Notes about the memory tool (see docs)` |
+| `~/.hermes/memories/MEMORY.md` | Root routing table, injected at session start | header prose, then `kw kw → child.md` lines |
+| `~/.hermes/memories/<neuron>.md` | Router: routes to its children | route lines only — no title, no prose |
+| `~/.hermes/memories/<engram>.md` | The memory itself | free-form markdown, no keyword line |
+| `~/.hermes/memories/USER.md` | Identity facts only | prose, 1,375-char cap |
 
-## Header vs body
+**`~/.hermes/memory-index.md` DOES NOT EXIST.** `MEMORY.md` **is** the index.
 
-Prose is permitted only in the header, and the header/body boundary is the
-template line (`keyword,keyword,keyword → file.md`). Everything above it is
-header; everything below it must be an index line.
-
-## Keyword lines below the index
-
-Every neuron may carry its own keyword line, as its first non-blank line:
+## Route line format
 
 ```
-keywords: alpha,beta,gamma,delta,epsilon
-# Title
+keyword keyword keyword → child.md
 ```
 
-- Same 5–20 band and the same per-keyword rules as an index line.
-- The **first five are the locked block**, owned by the optimizer; the model
-  may add or remove only the keywords after them.
-- Keywords are **unique within a tier** and may **repeat across tiers**:
-  T1 is the index lines, T2 the neurons they point at, T3 their children.
-  A synapse reusing its own index words is legal by design.
-- **Markers are index-only** — `!`, `!!`, `!!!` never belong on a neuron line.
-- Checked by `verify_index.py --keywords`; a store without headers still
-  validates clean unless that flag is passed.
+- **Space-delimited.** Commas are no longer a delimiter anywhere in the store.
+- Target is a **bare filename** in the same directory (`foo.md`), never a path prefix.
+- **Unicode `→` only**, single space either side. ASCII `->` is rejected.
+- 5–20 keywords per line; the **first five are the optimizer's locked block** (by position).
+- Keywords are **unique inside one table** (the index is one table, each neuron starts
+  another) and may repeat in a different table.
+- One line per child; a keyword that points at two children in the same table is a collision.
 
-## Qualifier prefixes
+**The template line is the one comma-form line left:** `keyword,keyword,keyword → file.md`
+marks the end of the header. It is a placeholder, not an entry — never rewrite or remove it.
 
-```
-!!  critical — do not modify without explicit user approval
-!   pinned   — never prune; content may still be updated
-    (none)   — normal; may be reordered and pruned
-```
+## Router vs engram
 
-User-assigned only. Agents may propose with reasons; the user decides.
+- A **router** is a file whose non-comment lines are all route lines. Nothing else is
+  allowed in it: no title, no intro, no `## Related memories`. The validator treats a file as
+  a router when at least half its body lines are route lines.
+- An **engram** carries content and **no keyword line**. Its identity is the route line in its
+  parent's table. It may open with `Part of: <parent>.md`.
+- A retired `keywords: …` first line validates as content, not as a router. Do not write it.
+
+## MEMORY.md header
+
+Short, fixed, and the only prose permitted in the file: what the file is, the search order on
+one line, the MCP sentence, the marker legend, one purpose line per dynmem document, then the
+template line last. Nothing else before the first route line.
 
 ## Violation gallery
 
-Real violations, with the reason each one fails.
-
-**Prose in the index**
-```
-The user prefers concise responses and dislikes walls of text → user-preferences.md
-```
-Comma/word ratio far below 0.5. This is the most common failure — the fix is to
-write the sentence into the topic file and reduce the line to keywords.
-
-**Wrong arrow**
-```
-memory,tool,format,index -> how-to-write-memories.md
-```
-ASCII `->` is rejected at two independent points, with a specific message. If a
-tool objects to `→`, the tool is wrong.
-
-**Path in the target**
-```
-memory,tool,format,index,keyword → ~/.hermes/memories/how-to-write-memories.md
-```
-Targets are bare filenames. The directory is implied by the index location.
-
-**Too few keywords**
-```
-memory,tool → how-to-write-memories.md
-```
-Below the floor of 5 — under-specified, and unlikely to match how anyone asks.
-
-**Padded keywords**
-```
-memory,tool,use,make,file,work,data,info,url → how-to-write-memories.md
-```
-Above 5, but the padding is generic filler that matches nearly every query.
-Generic words are false positives, not coverage. A short line is better than a
-padded one.
-
-**Duplicate target**
-```
-memory,tool,format,index,keyword → how-to-write-memories.md
-memory,write,entry,template,verbose → how-to-write-memories.md
-```
-One line per topic file. Note: the hook does **not** catch this — only the
-validator does. Two lines pointing at one file means the keyword sets compete
-and neither is authoritative.
-
-**Bare line, no arrow**
-```
-memory,tool,format,index,keyword
-```
-Not a pointer. Unreachable content plus index noise.
-
-**Comment inside the body**
-```
-# Routing notes
-memory,tool,format,index,keyword → how-to-write-memories.md
-```
-The header may carry comments; the body may not. A `#` line below the template
-line is either header content in the wrong place or a stray artifact.
-
-**Orphaned topic file** (no line references it)
-```
-memory-retrieval-order.md exists in ~/.hermes/memories/, but no index line points to it
-```
-Unreachable content. It is invisible to the agent forever, and the file's mere
-existence makes the index look complete.
-
-**Dead target** (line points at a missing file)
-```
-old,topic,keywords,here,now → deleted-file.md
-```
-The agent reads the line, tries the file, gets an error, and burns a turn. Worse
-than no line, because the line actively asserts content exists.
-
-**Separator lines (`§`)**
-
-Hermes' memory store joins entries with `"\n§\n"` (`tools/memory_tool_store.py`),
-so a bare `§` line appears between entries in any file the `memory` tool has
-written more than once. The format is newline-delimited, so these lines carry no
-meaning — but they are unavoidable runtime artifacts.
-
-`verify_index.py` **skips** them and reports the count. It does not flag them,
-and it should not: flagging an artifact the runtime inserts unconditionally just
-trains the reader to ignore validator output.
+### 1. Prose entry (the #1 failure mode)
 
 ```
-2 lines OK, 0 bad lines, 0 orphaned files (4 checks, 1 separator line(s) ignored)
+# WRONG
+Bosnian,CVE: User is native Bosnian speaker — detects AI Bosnian immediately.
+```
+```
+# RIGHT — one route line; the prose goes in the engram
+bosnian bcs draft human review almina translate → bosnian-preference.md
 ```
 
-The difference from a violating `§`: a **bare** `§` line (or a `═`/`=` ruler) is a
-separator and is ignored; a `§` *inside* an index line's content is still wrong,
-because it means prose or a paragraph model crept into the line.
+Content with no arrow must look like keywords; prose scores below the comma/word ratio the
+hook still uses as a fallback. A line shaped like a route line is judged structurally instead.
 
-## The prose detector
+### 2. Commas as the delimiter (retired)
 
-The plugin computes `commas / whitespace-separated-words` and rejects anything
-below 0.5.
+```
+# WRONG — refused by the hook
+picker,model,hidden,gemma,ai-studio → hermes-model-picker-hidden.md
+# RIGHT
+picker model hidden gemma ai-studio → hermes-model-picker-hidden.md
+```
 
-| Content | Ratio |
-|---|---|
-| A clean index line | ≥ 2.0 |
-| A short prose sentence | 0.01–0.10 |
-| **Threshold** | **0.5** |
+### 3. `§` markers
 
-It is a mechanical detector, not a style rule. If you find yourself trying to
-phrase a sentence so it passes the ratio check, stop — write it to a topic file
-and add a pointer.
+Not content. They are the stock store's entry join, and since 2026-12-01 the store
+splits and writes this index newline-delimited, so a correct file has none. Never
+add them back; a bare `§` line in an old file is ignored, not an error.
+
+### 4. No arrow
+
+```
+# WRONG — routes nowhere
+deepseek offpeak swap cron 16-30 00-30 utc gemini fallback
+# RIGHT
+deepseek off-peak peak hours window utc weekday pricing cron → deepseek-offpeak-swap.md
+```
+
+### 5. `memories/` prefix or absolute path in the target
+
+```
+# WRONG
+memory rules denylist → memories/memory-rules-and-quirks.md
+# RIGHT
+memory rules pruning denylist quirks → memory-rules-and-quirks.md
+```
+
+### 6. Parenthetical explanation inline
+
+```
+# WRONG
+deepseek off-peak peak → deepseek-offpeak-swap.md (CORRECTED: peak = 01:00-04:00)
+# RIGHT — put the correction inside the engram
+```
+
+### 7. Duplicate target / phantom target / orphan file
+
+One line per file; every target must exist; every file must be reachable from the index,
+directly or through a route. The validator reports `ORPHAN (target … not in memdir)`,
+`ANTI-ORPHAN`, and `SHARED ENGRAM` (a warning — two neurons may legitimately share one).
+
+### 8. Prose inside a neuron
+
+```
+# WRONG — a neuron is a router, not a note
+status working fine as of yesterday
+# RIGHT — move the sentence to an engram and keep a route line
+openwrt relay router wwan arbiter relayd → openwrt-relay-router.md
+```
+
+### 9. Glued slash words
+
+`pkill/setsid/base64/scp-sftp` is four keywords, not one. A slash survives only in a real
+path (`etc/init.d/tailscale`, `home/ubuntu/.ssh/pi_backup`, `hermes/scripts/x.sh`).
+
+## Pre-write self-check
+
+1. Is this line `kw kw kw → bare-filename.md` — spaces, no commas, Unicode arrow?
+2. 5–20 keywords, none repeated in this same table?
+3. Does the target exist? Write the child first, then link it.
+4. If this is a neuron, is every line a route line and nothing else?
+5. If this is an engram, did you avoid adding a `keywords:` line?
+
+## Post-write verification
+
+```bash
+python3 ~/.hermes/skills/memory-integrity-checker/scripts/check_memory.py
+python3 <repo>/scripts/verify_index.py <memories>/MEMORY.md --memdir <memories> --tree --keywords
+```
+
+Expect `tree: … tier N/5`, `0 collisions`, `N lines OK, 0 bad, 0 orphaned`.
+
+## Writing a new memory, end to end
+
+```
+# 1. Detail goes in an engram
+write_file <memories>/new-topic.md "# New topic\n<verbose>"
+# 2. One route line added by the optimizer/applier where the topic belongs
+#    (index, or a neuron's table):  kw kw kw → new-topic.md
+# 3. Verify with the two commands above
+```
+
+Writes to `MEMORY.md` go through the `memory` tool only — `write_file`/`patch`/`terminal`
+are refused by the hook. Neuron and engram writes go through `write_file`, where the hook
+validates any file that is (or becomes) a routing table.

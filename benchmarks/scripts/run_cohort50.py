@@ -37,11 +37,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "..", "fixtures", "cohort50.json")
 
 CATEGORY_KEYWORDS = {
-    "preference":  "preference,style,workflow,editor,shell,habits,convention,taste",
-    "background":  "background,identity,locale,language,country,timezone,role,history",
-    "environment": "environment,machine,hardware,os,terminal,tools,devices,setup",
-    "work":        "work,engineering,stack,platform,deployment,monitoring,process,team",
-    "logistics":   "logistics,personal,health,routine,travel,diet,hobbies,life",
+    "preference":  "preference style workflow editor shell habits convention taste",
+    "background":  "background identity locale language country timezone role history",
+    "environment": "environment machine hardware os terminal tools devices setup",
+    "work":        "work engineering stack platform deployment monitoring process team",
+    "logistics":   "logistics personal health routine travel diet hobbies life",
 }
 
 # One natural question per memory, plus the distinctive tokens that prove recall.

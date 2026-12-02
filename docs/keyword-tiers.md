@@ -18,7 +18,7 @@ keywords: cron,daemon,unit,schedule,retry,home/media/jobs.py,systemd,failure
 - Route lines are the **only** content of a router: one line per child, each with its own
   5–20 keywords. An engram has no keyword line; its identity is the route line that points
   at it.
-- Lowercase key `keywords:`; comma-separated; no spaces inside a keyword; ≤ 48 chars each.
+- Lowercase key `keywords:`; space-separated; each keyword is one word; ≤ 48 chars each.
 - 5 minimum (the locked block), 20 maximum.
 - **No marker.** `!`, `!!`, `!!!` are index-only; a neuron line has no retention policy.
 - The index line format is unchanged (`keywords → file.md`); the per-file line is the same

@@ -79,7 +79,7 @@ MEMORY_MD = MEMORY_DIR / "MEMORY.md"
 VERBOSE_THRESHOLD = 140  # chars; anything above this is "verbose"
 
 # Comma-to-word ratio heuristic (added 2026-09-15):
-# Memory entries are keyword lists separated by commas. Human-language text has
+# Index entries are keyword lists separated by spaces. Human-language text has
 # many spaces and few commas. If the ratio of commas / (whitespace-separated
 # tokens) falls below MIN_COMMA_WORD_RATIO, the entry is human-language text,
 # not a keyword pointer — block it.
@@ -496,7 +496,7 @@ _TEMPLATE_LINE_MSG = (
 
 _TEMPLATE_NOTE_PREFIX = "TEMPLATE \u2014"
 
-# The example entries shipped inside examples/MEMORY.template.md, verbatim. A line
+# Legacy example entries shipped by pre-1.13.1 templates, verbatim. A line
 # is only ever deleted when it still matches this text EXACTLY. Matching on the
 # target filename alone deleted a user's own entry for the same file on the next
 # memory write (teknium1 review, 2026-11-02): someone who wrote their own
@@ -583,7 +583,7 @@ def _header_message(old_text: str) -> str:
 
 
 def _autoclean_template_lines() -> None:
-    """Drop the template's own placeholder lines after the first real entry.
+    """Drop a legacy template's placeholder lines after the first real entry.
 
     Removes (a) the 'TEMPLATE — …' note and (b) example entries whose target file
     does not exist in the memories directory. Idempotent; no-op once clean. Never
@@ -977,9 +977,9 @@ def _check_patch_guard(old: str, content: str) -> dict | None:
             f"  before: {line[:100]}\n"
             f"  after:  {resulting[:100]}\n"
             "Every MEMORY.md line must keep the form:\n"
-            "  keyword,keyword,keyword \u2192 file.md\n"
+            "  keyword keyword keyword \u2192 file.md\n"
             f"Your patch replaces {kw!r}; choose a replacement that keeps the "
-            "keywords comma-separated and the Unicode arrow + bare .md target intact."
+            "keywords space-separated and the Unicode arrow + bare .md target intact."
         ),
     }
 
@@ -1004,7 +1004,7 @@ def _check_replace_guard(old: str, content: str, memory_md_path: str | None = No
             "message": (
                 "[dynmem] replace refused: old_text matched a separator "
                 "line emitted by the memory store, not an index entry. "
-                "Target the 'keyword,keyword \u2192 file.md' line itself."
+                "Target the 'keyword keyword \u2192 file.md' line itself."
             ),
         }
     is_entry = _is_arrow_line(old_line)
@@ -1131,7 +1131,7 @@ def handle_pre_tool_call(
                 # Hermes actually uses (`operations[]`), and it was the one missing the
                 # check: an ASCII line failed `_is_arrow_line` (Unicode-only regex) and
                 # fell through to the comma-ratio test, which it passed — so a
-                # hand-typed `kw,kw -> file.md` was written straight into the index.
+                # hand-typed `kw kw -> file.md` was written straight into the index.
                 # The single-op path and the patch path both already refused it.
                 if ASCII_ARROW_LINE_RE.match(_cont.strip()) and not _is_arrow_line(_cont):
                     return {
@@ -1139,7 +1139,7 @@ def handle_pre_tool_call(
                         "message": (
                             f"[dynmem] Operation {idx}: Wrong arrow. MEMORY.md uses the "
                             "Unicode arrow ONLY:\n"
-                            "  keyword,keyword,keyword → file.md\n"
+                            "  keyword keyword keyword → file.md\n"
                             "You wrote ASCII '->'. Replace it with '→' (U+2192), one space "
                             "on each side."
                         ),
@@ -1154,10 +1154,10 @@ def handle_pre_tool_call(
                             "action": "block",
                             "message": (
                                 f"[dynmem] Operation {idx}: Malformed index line in operations[]. "
-                                f"Expected one line: keyword,kw → file.md\n"
+                                f"Expected one line: keyword keyword keyword → file.md\n"
                                 f"Rules:\n"
                                 f"  - file.md is a BARE filename in ~/.hermes/memories/\n"
-                                f"  - 5-20 comma-separated lowercase keywords\n"
+                                f"  - 5-20 space-separated lowercase keywords\n"
                                 f"  - one line per topic file, no prose, no \u00a7 markers\n"
                                 f"  - Unicode arrow \u2192 ONLY (ASCII -> rejected)"
                             ),
@@ -1173,9 +1173,9 @@ def handle_pre_tool_call(
                             f"  comma/word ratio: {ratio:.3f} (minimum {MIN_COMMA_WORD_RATIO})\n"
                             f"  content length: {len(_cont)} chars\n"
                             f"  first 80 chars: {_cont[:80]!r}\n\n"
-                            "MEMORY.md entries must be keyword lists separated by commas. "
+                            "MEMORY.md entries must be keyword lists separated by spaces. "
                             "Exact format (one line per topic file):\n"
-                            "  keyword,keyword,keyword \u2192 file.md\n"
+                            "  keyword keyword keyword \u2192 file.md\n"
                             "where file.md is a bare filename in ~/.hermes/memories/ "
                             "(no `memories/` prefix, no ~, no absolute path).\n\n"
                             "For verbose detail: write it to ~/.hermes/memories/<slug>.md "
@@ -1194,7 +1194,7 @@ def handle_pre_tool_call(
                             f"  1. Write the verbose detail to {topic_file}\n"
                             "     (use write_file — be verbose there)\n"
                             f"  2. Append a ONE-LINE keyword entry to {_memory_md()}:\n"
-                            f"        kw1,kw2,kw3 \u2192 {slug}.md\n"
+                            f"        kw1 kw2 kw3 \u2192 {slug}.md\n"
                             f"     (bare filename — MEMORY.md IS the index; there is no\n"
                             f"      separate memory-index.md, it was removed)\n\n"
                             "Skip step 1 if the file already exists for that topic.\n"
@@ -1216,7 +1216,7 @@ def handle_pre_tool_call(
             return {}
 
         # === REPLACE GUARD (2026-09-17 wipe fix; corrected 2026-09-17) ===
-        # MEMORY.md entries are NEWLINE-delimited: one 'kw,kw → file.md' line per
+        # MEMORY.md entries are NEWLINE-delimited: one 'kw kw → file.md' line per
         # topic file. It is NOT §-delimited. (The § model was a rejected
         # historical experiment; this plugin's own header says "one line per
         # topic file, no prose, no § markers".)
@@ -1254,7 +1254,7 @@ def handle_pre_tool_call(
                     "message": (
                         "[dynmem] replace refused: old_text matched a separator "
                         "line emitted by the memory store, not an index entry. "
-                        "Target the 'keyword,keyword → file.md' line itself."
+                        "Target the 'keyword keyword → file.md' line itself."
                     ),
                 }
             is_entry = _is_arrow_line(old_line)
@@ -1271,7 +1271,7 @@ def handle_pre_tool_call(
                 }
 
         # ASCII arrow: never valid, in any shape. The operations[] path refused it,
-        # but this path read `kw,kw -> file.md` as "keywords, no arrow" and passed it
+        # but this path read `kw kw -> file.md` as "keywords, no arrow" and passed it
         # through as an entry (2026-11-03).
         if ASCII_ARROW_LINE_RE.match(content.strip()) and not _is_arrow_line(content):
             return {
@@ -1279,7 +1279,7 @@ def handle_pre_tool_call(
                 "message": (
                     "[dynmem] Wrong arrow. MEMORY.md uses the Unicode "
                     "arrow ONLY:\n"
-                    "  keyword,keyword,keyword → file.md\n"
+                    "  keyword keyword keyword → file.md\n"
                     "You wrote ASCII '->'. Replace it with '→' (U+2192), one "
                     "space on each side."
                 ),
@@ -1308,7 +1308,7 @@ def handle_pre_tool_call(
                     "message": (
                         "[dynmem] Wrong arrow. MEMORY.md uses the Unicode "
                         "arrow ONLY:\n"
-                        "  keyword,keyword,keyword → file.md\n"
+                        "  keyword keyword keyword → file.md\n"
                         "You wrote ASCII '->'. Replace it with '→' (U+2192), one "
                         "space on each side.\n"
                         "House style is user-set; see "
@@ -1319,10 +1319,10 @@ def handle_pre_tool_call(
                 "action": "block",
                 "message": (
                     "[dynmem] Malformed index line. Expected exactly:\n"
-                    "  keyword,keyword,keyword → file.md\n"
+                    "  keyword keyword keyword → file.md\n"
                     "Rules:\n"
                     "  - file.md is a BARE filename (no path, no dir, no ~)\n"
-                    "  - 5-20 comma-separated lowercase keywords\n"
+                    "  - 5-20 space-separated lowercase keywords\n"
                     "  - one line per topic file, no prose, no § markers\n"
                     "If the target lives outside ~/.hermes/memories/ (e.g. the\n"
                     "reports dir), use the relative form: ../../reports/REPORTS.md\n"
@@ -1344,9 +1344,9 @@ def handle_pre_tool_call(
                     f"  comma/word ratio: {ratio:.3f} (minimum {MIN_COMMA_WORD_RATIO})\n"
                     f"  content length: {len(content)} chars\n"
                     f"  first 80 chars: {content[:80]!r}\n\n"
-                    "MEMORY.md entries must be keyword lists separated by commas. "
+                    "MEMORY.md entries must be keyword lists separated by spaces. "
                     "Exact format (one line per topic file):\n"
-                    "  keyword,keyword,keyword → file.md\n"
+                    "  keyword keyword keyword → file.md\n"
                     "where file.md is a bare filename in ~/.hermes/memories/ "
                     "(no `memories/` prefix, no ~, no absolute path).\n\n"
                     "For verbose detail: write it to ~/.hermes/memories/<slug>.md "
@@ -1368,7 +1368,7 @@ def handle_pre_tool_call(
                     f"  1. Write the verbose detail to {topic_file}\n"
                     "     (use write_file — be verbose there)\n"
                     f"  2. Append a ONE-LINE keyword entry to {_memory_md()}:\n"
-                    f"        kw1,kw2,kw3 → {slug}.md\n"
+                    f"        kw1 kw2 kw3 → {slug}.md\n"
                     f"     (bare filename — MEMORY.md IS the index; there is no\n"
                     f"      separate memory-index.md, it was removed)\n\n"
                     "Skip step 1 if the file already exists for that topic.\n"
@@ -1408,21 +1408,21 @@ def handle_pre_tool_call(
                 "patch/terminal is what produced the recurring compliance failures.\n\n"
                 "Use the memory() tool instead:\n"
                 "  • Add an index entry (one line per topic file):\n"
-                "      memory(action='add', target='memory', content='kw1,kw2,kw3 → file.md')\n"
+                "      memory(action='add', target='memory', content='kw1 kw2 kw3 → file.md')\n"
                 "  • Replace exactly one entry line:\n"
-                "      memory(action='replace', target='memory', old_text='<unique substring of ONE line>', content='kw1,kw2,kw3 → file.md')\n"
+                "      memory(action='replace', target='memory', old_text='<unique substring of ONE line>', content='kw1 kw2 kw3 → file.md')\n"
                 "  • Remove entry:\n"
                 "      memory(action='remove', target='memory', old_text='<unique substring>')\n\n"
                 "Format rules (MEMORY.md is a flat, NEWLINE-delimited index):\n"
-                "  - ONE entry per line:  keyword,keyword,keyword → file.md\n"
+                "  - ONE entry per line:  keyword keyword keyword → file.md\n"
                 "  - file.md is a BARE filename, resolved against the '# All memories are located in:'\n"
                 "    line at the top of MEMORY.md (never a path)\n"
-                "  - 5-20 comma-separated lowercase keywords per line\n"
+                "  - 5-20 space-separated lowercase keywords per line\n"
                 "  - NO § markers, NO prose, NO blank-line paragraphs\n"
                 "  - Use the Unicode arrow → ONLY (ASCII '->' is rejected)\n\n"
                 "For verbose content: write the body to <path line>/<slug>.md "
                 "with write_file (those files are NOT locked), then append a line "
-                "'keyword,keyword → slug.md' to MEMORY.md.\n\n"
+                "'keyword keyword → slug.md' to MEMORY.md.\n\n"
                 "MEMORY.md IS the index — there is no separate memory-index.md "
                 "(removed; do not recreate or reference it).\n\n"
                 "If you really must rewrite MEMORY.md wholesale (e.g. you have a "

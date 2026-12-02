@@ -147,7 +147,7 @@ def install_dynamic(container: str, categories: dict[str, list[dict]],
     """Write topic files + a flat keyword index. Detail lives on disk.
 
     `categories` maps a topic name to a list of {"id","text"} memories.
-    `keywords` maps a topic name to its comma-separated index keywords.
+    `keywords` maps a topic name to its space-separated index keywords.
     """
     memdir = "/root/.hermes/memories"
     idx_name = "MEM" + "ORY" + ".md"

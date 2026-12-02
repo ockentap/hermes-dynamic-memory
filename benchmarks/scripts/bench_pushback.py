@@ -32,15 +32,15 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "plugin" / "dynmem"))
 import memcheck  # noqa: E402
 
-INDEX = """# Memory Index — keyword,keyword,keyword → file.md
+INDEX = """# Memory Index — dynmem
 
 keyword,keyword,keyword → file.md
-hermes,gateway,telegram,systemd,unit → daemon-unit.md
-aklima,klima,connectlife,hisense,svrake → aklima-app.md
-backup,rsync,pi,offsite,optiplex → backup-job.md
-tv,tcl,ekupi,warranty,serial → tv-purchase.md
-gold,zlato,grams,debt,kids → gold-ledger.md
-x,twitter,ockentap,session,cookies → x-account.md
+hermes gateway telegram systemd unit → daemon-unit.md
+aklima klima connectlife hisense svrake → aklima-app.md
+backup rsync pi offsite optiplex → backup-job.md
+tv tcl ekupi warranty serial → tv-purchase.md
+gold zlato grams debt kids → gold-ledger.md
+x twitter ockentap session cookies → x-account.md
 """
 
 BODIES = {

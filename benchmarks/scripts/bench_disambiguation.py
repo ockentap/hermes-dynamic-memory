@@ -109,7 +109,7 @@ CLEAR = [
     (12, "java runs on a jvm and every server can host it", "java-language.md", "jvm"),
 ]
 
-HEADER = """# Memory Index — keyword,keyword,keyword → file.md
+HEADER = """# Memory Index — dynmem
 
 This is a keyword routing table, not the knowledge base. Each line maps keywords
 to a topic file in the same directory. When a question matches a line, read that
@@ -142,7 +142,7 @@ def build_index(prompts, promote: bool) -> str:
             extra = qual.get(target)
             if extra and extra not in row:
                 row.append(extra)
-            lines.append(",".join(row) + " → " + target)
+            lines.append(" ".join(row) + " → " + target)
     return "\n".join(lines)
 
 

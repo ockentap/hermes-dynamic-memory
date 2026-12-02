@@ -7,9 +7,9 @@
 # live index — it is a normal keyword table, one step above any deep archive in
 # the retrieval order.
 #
-# Rules the archiver (scripts/dynmem-watchdog.py) enforces: pinned (!) and
-# critical (!!) entries are never archived, and files younger than 14 days are
-# never archived.
+# Rules the archiver (scripts/dynmem-watchdog.py) enforces: always-read (!!!),
+# pinned (!) and critical (!!) entries are never archived, and files younger
+# than 14 days are never archived.
 #
 # Index backups taken before each prune run live in this directory as
 # `MEMORY.md.bak-<timestamp>`. To restore an entry: move `NAME.md` back into
@@ -19,4 +19,4 @@
 #
 ## Archive index
 
-database,postgres,index,query,explain,migration,vacuum → postgres-notes.md
+database postgres index query explain migration vacuum → postgres-notes.md

@@ -34,7 +34,7 @@ How the pieces fit together inside a running [Hermes Agent](https://github.com/N
 │      · arrow lines must use Unicode → (ASCII -> is rejected     │
 │        with a "wrong arrow" fix message)                        │
 │      · target: bare .md filename only                           │
-│      · keywords: 5–20, lowercase, comma-separated               │
+│      · keywords: 5–20, lowercase, space-separated               │
 │      · replace: old_text must match exactly ONE entry line;     │
 │        entry count may never drop by more than one              │
 │    then memory_tool.py enforces the char budget + atomic write  │

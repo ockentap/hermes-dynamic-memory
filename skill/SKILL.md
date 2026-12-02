@@ -1,6 +1,6 @@
 ---
 name: dynamic-memory
-description: "Two-tier keyword-index memory for Hermes Agent. MEMORY.md is a flat keyword index (keyword,keyword → file.md) injected into the system prompt each session; verbose detail lives in topic files read on demand. Covers the write protocol, retrieval routing, the routing-instruction requirement, and diagnosis of the failure modes that silently break recall."
+description: "Two-tier keyword-index memory for Hermes Agent. MEMORY.md is a flat keyword index (keyword keyword → file.md) injected into the system prompt each session; verbose detail lives in topic files read on demand. Covers the write protocol, retrieval routing, the routing-instruction requirement, and diagnosis of the failure modes that silently break recall."
 version: 2.1.0
 author: ockentap
 license: Apache-2.0
@@ -21,7 +21,7 @@ Keep the always-resident part of memory tiny (a few hundred tokens) while lettin
 
 | File | Format | Written with |
 |---|---|---|
-| `~/.hermes/memories/MEMORY.md` | `keyword,keyword,keyword → file.md` (one line per topic file) | the `memory` tool only |
+| `~/.hermes/memories/MEMORY.md` | `keyword keyword keyword → file.md` (one line per topic file) | the `memory` tool only |
 | `~/.hermes/memories/<slug>.md` | verbose markdown | `write_file` (not locked) |
 | `~/.hermes/memories/USER.md` | identity facts only, prose, separate char cap | the `memory` tool, `target='user'` |
 
@@ -40,7 +40,7 @@ Orphans in either direction silently break recall: a topic file with no line is 
 
 When the conversation touches several keywords from one line — or an obviously related term not spelled out in the line — read that file in full before answering. Prefer the line whose keyword **set** matches best overall, not the first line sharing a single word:
 
-- **Set-level, not per-keyword.** Score the whole comma-separated set per line. This resolves collisions like `java` (the JVM) versus `javascript` (the build toolchain): the toolchain line carries `npm`, `bundler`, and `node`, so "the java script for the build is broken" routes to the toolchain file even though both lines begin with the same letters.
+- **Set-level, not per-keyword.** Score the whole space-separated set per line. This resolves collisions like `java` (the JVM) versus `javascript` (the build toolchain): the toolchain line carries `npm`, `bundler`, and `node`, so "the java script for the build is broken" routes to the toolchain file even though both lines begin with the same letters.
 - **Model-side fuzziness.** The model makes associative jumps over the literal index — "the fans won't stop spinning" routes to a line carrying `thermal` — so retrieval stays plain text with no embedding engine and no similarity threshold.
 
 ### Routing instructions are NOT injected for you
@@ -55,7 +55,7 @@ The index arrives as a bare list. Without an explicit routing instruction somewh
 
    > `# All memories are located in: /home/<you>/.hermes/memories`
 
-   followed by the read rule (*match an entry, then read `<path>`/`<file>.md` directly — no search, no `ls`*, and *need two files? read both in one command*). Because the header is injected with the index, the instruction is present in every session without a skill load. Entries stay bare filenames; the path line is the only absolute path in the file.
+   Entries stay bare filenames; the path line is the only absolute path in the file. The read rule itself lives in `memory-retrieval-order.md`: match an entry, then read `<path>`/`<file>.md` directly — no search, no `ls`, and read both files in one command when two are needed.
 
 2. **This skill (belt and braces).** The rule below is part of this skill's retrieval section; loading the skill carries it into context.
 
@@ -65,7 +65,7 @@ The index arrives as a bare list. Without an explicit routing instruction somewh
 
 ### Related edges — the trail between topic files (v1.7.0)
 
-A topic file may end with **one** block linking to sibling files:
+A **synapse/hub** file may end with **one** block linking to sibling files; an engram must not:
 
 ```markdown
 ## Related memories
@@ -100,29 +100,29 @@ Why this instead of splitting a big topic into many files: the relationship bloc
 
 1. **Create the topic file first** — `write_file` → `~/.hermes/memories/<slug>.md`. Be verbose there: examples, exact commands, gotchas.
 2. **Then add exactly one index line** via the `memory` tool:
-   `keyword,keyword,keyword → file.md`
+   `keyword keyword keyword → file.md`
 3. If the topic file already exists, read it first and append a section — never blind-overwrite it.
 
 Slug recipe: lowercase, hyphen-join the first 3–4 meaningful words, drop stop words (`the`, `a`, `of`, `and`, `for`, `with`, `see`, `memories`). Cap at 60 chars.
 
-What the plugin validates on a `memory()` write: bare `.md` target (no paths), 5–20 lowercase comma-separated keywords, no prose (comma-to-word ratio), content under the verbose threshold. Malformed lines are refused with an actionable message; arrow errors are called out separately (the format uses Unicode `→`, U+2192).
+What the plugin validates on a `memory()` write: bare `.md` target (no paths), 5–20 lowercase space-separated keywords; an arrow line is judged structurally, and the legacy comma-to-word ratio remains a fallback for non-arrow content. Malformed lines are refused with an actionable message; arrow errors are called out separately (the format uses Unicode `→`, U+2192).
 
 **What the plugin does NOT validate:** duplicate targets. Two index lines may point at the same file without being refused. One line per topic file is the rule, but it is enforced by discipline and by the validator script — not by the hook.
 
 ## Format rules
 
 ```
-keyword,keyword,keyword → file.md
+keyword keyword keyword → file.md
 ```
 
 - **Target is a bare filename** in the same directory as the index. No `memories/` prefix, no `~/`, no absolute path.
 - **Unicode arrow `→`** with a single space either side. **ASCII `->` is rejected** at two independent points in the plugin. If a validator or script objects to `→`, the validator is wrong — fix it, never downgrade the arrow.
 - **One line per topic file.** No duplicate targets.
-- **Keywords lowercase**, comma-separated, no spaces inside a keyword.
+- **Keywords lowercase**, space-separated; each keyword is one word.
 - **No prose, no sentences, no `§`, no parentheticals, no explanations.** Explanations belong in the topic file.
 - No status reports, no "I did X" lines. Those are not memories.
 
-**The prose detector.** Keyword lists have a high comma-to-word ratio; human language has a low one. The plugin blocks any write below 0.5. This is not a style preference — it is a mechanical prose detector, and it is why prose keeps getting rejected.
+**The prose detector.** A valid arrow line is judged structurally. For non-arrow content the plugin still uses the legacy comma-to-word ratio as a fallback and blocks anything below 0.5 — that is why prose keeps getting rejected.
 
 ## Keyword bounds
 
@@ -187,7 +187,7 @@ non-entry lines are frozen anchors.
 Agents drift, and self-editing memory is the most dangerous surface they touch. The plugin enforces the invariants that format validation alone cannot:
 
 - **Structural replace guard.** `old_text` must match exactly one entry line, and a replacement may never reduce the entry count by more than one. This makes whole-file clobbering structurally impossible.
-- **Format enforcement.** Arrow form, target shape, keyword bounds, and the comma-to-word ratio — each violation rejected with a targeted fix message rather than passing through.
+- **Format enforcement.** Arrow form, target shape, keyword bounds, and the legacy comma-to-word fallback — each violation rejected with a targeted fix message rather than passing through.
 - **Write-lock without audit lockout.** Read-only operations pass through so the agent can always inspect the index it maintains, while every write vector (redirect, `tee`, `sed -i`, command substitution, `write_file`, `patch`) is blocked when it references the index.
 - **No orphan detection at write time.** The validator finds orphans and dead targets; the hook does not check them on every write. Run the validator.
 

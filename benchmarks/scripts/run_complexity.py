@@ -35,12 +35,12 @@ FIXTURE = os.path.join(HERE, "..", "fixtures", "complex_facts.json")
 # 82 characters per line, which is what the benchmark actually measured. The README
 # quotes a projected 12-keyword line (131 chars) as the conservative case.
 FIXTURE_KEYWORDS = {
-    "c1_expand_contract":   "migration,schema,rollback,backward-compatible,expand,contract",
-    "c2_incident_severity": "severity,sev,incident,escalation,postmortem,page",
-    "c3_deploy_ordering":   "deploy,canary,rollout,promote,threshold,rollback,ordering",
-    "c4_access_control":    "access,permission,break-glass,production,contractor,write",
-    "c5_retention_matrix":  "retention,deletion,gdpr,backup,pii,audit,expiry",
-    "c6_oncall_escalation": "oncall,on-call,escalation,paging,fatigue,handover",
+    "c1_expand_contract":   "migration schema rollback backward-compatible expand contract",
+    "c2_incident_severity": "severity sev incident escalation postmortem page",
+    "c3_deploy_ordering":   "deploy canary rollout promote threshold rollback ordering",
+    "c4_access_control":    "access permission break-glass production contractor write",
+    "c5_retention_matrix":  "retention deletion gdpr backup pii audit expiry",
+    "c6_oncall_escalation": "oncall on-call escalation paging fatigue handover",
 }
 
 # Adjudications over the mechanical score, produced by reading each transcript.

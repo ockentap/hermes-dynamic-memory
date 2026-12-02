@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.14.0 — 2026-12-02
+
+- **Installed homes now receive plugin-owned changes without a model rewrite.**
+  `plugin/dynmem/upgrade.py` ships the guides under `plugin/dynmem/guides/` into
+  `<home>/memories/` only while the installed bytes still match the sha the plugin
+  last wrote or adopted; a user-edited file is left untouched and reported. Guide
+  updates run from `register()` (so a plugin update reload is enough) and surface
+  notices through `pre_llm_call` once per session.
+- **Deterministic migrations.** `plugin/dynmem/migrations.py` runs versioned code
+  fixes once per home, with `backup_file()` before a rewrite and
+  `verify_index_preserved()` available to abort rather than drop an index line.
+  A failing migration is reported and retried on the next start.
+- **No per-home model edits.** The local model is told what diverged and told to
+  leave it alone unless the user asks; it is never the executor of a mechanical
+  change. The same rule applies to the guides: a divergence is a decision for that
+  home, not something an upgrade may overwrite.
+
 ## 1.13.1 — 2026-12-02
 
 - **The refusal messages now match the format they enforce.** The validator has

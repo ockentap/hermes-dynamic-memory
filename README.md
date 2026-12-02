@@ -291,6 +291,15 @@ the tag fields, the matched terms and problems, the first **400 characters of th
 and the raw tag. The file rotates at 5 MiB to `samples.jsonl.1`, keeping one previous window
 (`MEMCHECK_SAMPLES_MAX_BYTES` overrides the cap). Nothing leaves the machine.
 
+`upgrade.py` (1.14.0) closes the stale-install gap for existing homes: the guides under
+`plugin/dynmem/guides/` are copied into `<home>/memories/` only while the installed bytes still
+match the sha the plugin last wrote or adopted, so a user-edited guide is never overwritten — it
+is reported to the local model once per session instead. Deterministic fixes live in
+`migrations.py` and run once per home with `backup_file()` and `verify_index_preserved()`
+available; a migration that cannot prove it kept every entry line must raise, and a failed one is
+retried on the next start. State: `state/dynmem/upgrade.json`. No model is asked to rewrite
+memory content.
+
 ---
 
 ## Install

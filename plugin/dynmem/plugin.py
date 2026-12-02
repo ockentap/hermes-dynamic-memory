@@ -1474,6 +1474,23 @@ def register(ctx):
         ctx.register_hook("pre_llm_call", _billing_hook)
     except Exception:
         pass
+    # v1.14.0: carry plugin-owned guide updates and code migrations into homes
+    # that already exist (the image seed only reaches fresh installs). register()
+    # runs again after a plugin update reload, so this is where a home catches
+    # up; the hook only surfaces what genuinely needs the local model.
+    try:
+        try:
+            from . import upgrade
+        except ImportError:
+            import sys as _sys
+            _here = str(Path(__file__).resolve().parent)
+            if _here not in _sys.path:
+                _sys.path.insert(0, _here)
+            import upgrade  # type: ignore[no-redef]
+        ctx.register_hook("pre_llm_call", upgrade.pre_llm_call)
+        upgrade.run()
+    except Exception as exc:  # pragma: no cover - environment dependent
+        _logger.warning("[dynmem] upgrade pass NOT registered: %s", exc)
     try:
         maybe_ensure_memory_path_header()
     except Exception:

@@ -66,11 +66,10 @@ _STANDALONE_CACHE: dict[str, tuple[float, bool]] = {}
 def _home() -> Path:
     """Resolve the active profile's home on every call (profiles share a process)."""
     try:
-        from hermes_constants import get_hermes_home
-
-        return Path(get_hermes_home())
-    except Exception:
-        return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+        from .dynmem_home import resolve_home
+    except ImportError:
+        from dynmem_home import resolve_home
+    return resolve_home()
 
 
 def _paths(home: Path):

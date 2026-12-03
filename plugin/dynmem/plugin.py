@@ -49,12 +49,15 @@ def _hermes_home() -> Path:
 
     A process can serve several profiles; os.environ read at import time is
     frozen to the launch profile and silently leaks the wrong memories dir
-    (teknium1 review 2026-10-29). hermes_constants.get_hermes_home() is the
-    profile-aware resolver in Hermes >= 0.22; fall back to env/home otherwise.
+    (teknium1 review 2026-10-29). dynmem_home.resolve_home() tries the fork's
+    iskra_constants first, then hermes_constants, then ISKRA_HOME/HERMES_HOME.
     """
     try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
+        try:
+            from .dynmem_home import resolve_home
+        except ImportError:
+            from dynmem_home import resolve_home
+        return resolve_home()
     except Exception:
         return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
 

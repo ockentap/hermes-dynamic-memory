@@ -56,9 +56,11 @@ _SEEN: dict[str, str] = {}
 def resolve_home() -> Path:
     """Resolve the active profile's home on every call (profiles share a process)."""
     try:
-        from hermes_constants import get_hermes_home
-
-        return Path(get_hermes_home())
+        try:
+            from .dynmem_home import resolve_home as _resolve
+        except ImportError:
+            from dynmem_home import resolve_home as _resolve
+        return _resolve()
     except Exception:
         return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
 

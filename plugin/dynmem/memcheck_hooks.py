@@ -31,8 +31,11 @@ _MAX_BODY_BYTES = 200_000
 
 def _hermes_home() -> Path:
     try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
+        try:
+            from .dynmem_home import resolve_home
+        except ImportError:
+            from dynmem_home import resolve_home
+        return resolve_home()
     except Exception:
         return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
 

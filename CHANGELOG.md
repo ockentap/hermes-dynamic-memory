@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.15.1 — 2026-12-03
+
+- **The home resolver now works in the container image.** Every dynmem module
+  imported `hermes_constants.get_hermes_home()`; the fork renamed that module to
+  `iskra_constants`, and the image ships no shim, so the import failed and the
+  fallback read `HERMES_HOME`/`~/.hermes`. In a container that resolved to
+  `/opt/data/.hermes` — a directory with no index — so the guards, the path
+  header, memcheck state and the upgrade pass all pointed at the wrong home.
+  `dynmem_home.resolve_home()` tries `iskra_constants`, then `hermes_constants`,
+  then `ISKRA_HOME`, then the legacy `HERMES_HOME`, then `~/.hermes`; the same
+  order the runtime itself uses.
+
 ## 1.15.0 — 2026-12-03
 
 - **`!!!` now does what the header promises.** The marker is folded into dynmem:

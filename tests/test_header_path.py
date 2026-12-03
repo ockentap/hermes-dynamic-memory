@@ -38,7 +38,7 @@ def shaper(tmp_path, monkeypatch):
     home = tmp_path / "hermes"
     memdir = home / "memories"
     memdir.mkdir(parents=True)
-    monkeypatch.setattr(module, "_hermes_home", lambda: home)
+    monkeypatch.setattr(module, "_home", lambda: home)
     monkeypatch.delenv("DYNMEM_NO_PATH_HEADER", raising=False)
     return module, home, memdir
 
@@ -142,7 +142,7 @@ def test_profile_path_is_resolved_per_call(shaper, monkeypatch, tmp_path):
     other = tmp_path / "hermes-other"
     (other / "memories").mkdir(parents=True)
     (other / "memories" / "MEMORY.md").write_text(INDEX_BODY, encoding="utf-8")
-    monkeypatch.setattr(module, "_hermes_home", lambda: other)
+    monkeypatch.setattr(module, "_home", lambda: other)
     assert module.ensure_memory_path_header() is True
     text = (other / "memories" / "MEMORY.md").read_text(encoding="utf-8")
     assert f"# All memories are located in: {other / 'memories'}" in text

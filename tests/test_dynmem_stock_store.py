@@ -35,7 +35,7 @@ def shaper(tmp_path, monkeypatch):
     spec.loader.exec_module(module)
     home = tmp_path / "hermes"
     (home / "memories").mkdir(parents=True)
-    monkeypatch.setattr(module, "_hermes_home", lambda: home)
+    monkeypatch.setattr(module, "_home", lambda: home)
     return module, home
 
 

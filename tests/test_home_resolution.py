@@ -26,29 +26,33 @@ home = _load()
 
 
 def _no_runtime(monkeypatch):
-    """Pretend the runtime modules are missing, so the env fallbacks are exercised."""
+    """Pretend the runtime module is missing, so the env fallback is exercised."""
+
     def _raise(name):
         raise ImportError(name)
 
     monkeypatch.setattr(home.importlib, "import_module", _raise)
 
 
-def test_iskra_home_wins_over_hermes_home(monkeypatch):
+def test_iskra_home_env_is_used(monkeypatch):
     _no_runtime(monkeypatch)
     monkeypatch.setenv("ISKRA_HOME", "/srv/iskra")
-    monkeypatch.setenv("HERMES_HOME", "/srv/hermes")
     assert home.resolve_home() == Path("/srv/iskra")
 
 
-def test_hermes_home_is_the_legacy_alias(monkeypatch):
+def test_default_is_dot_iskra(monkeypatch):
     _no_runtime(monkeypatch)
     monkeypatch.delenv("ISKRA_HOME", raising=False)
-    monkeypatch.setenv("HERMES_HOME", "/srv/hermes")
-    assert home.resolve_home() == Path("/srv/hermes")
+    assert home.resolve_home() == Path.home() / ".iskra"
 
 
-def test_falls_back_to_dot_hermes(monkeypatch):
-    _no_runtime(monkeypatch)
-    monkeypatch.delenv("ISKRA_HOME", raising=False)
-    monkeypatch.delenv("HERMES_HOME", raising=False)
-    assert home.resolve_home() == Path.home() / ".hermes"
+def test_runtime_accessor_wins(monkeypatch):
+    """iskra_constants.get_hermes_home() is the profile-aware path."""
+
+    class _Runtime:
+        @staticmethod
+        def get_hermes_home():
+            return "/srv/profile-main"
+
+    monkeypatch.setattr(home.importlib, "import_module", lambda name: _Runtime)
+    assert home.resolve_home() == Path("/srv/profile-main")

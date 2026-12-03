@@ -62,7 +62,7 @@ def resolve_home() -> Path:
             from dynmem_home import resolve_home as _resolve
         return _resolve()
     except Exception:
-        return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+        return Path.home() / ".iskra"
 
 
 def plugin_version(plugin_dir: Path | None = None) -> str:

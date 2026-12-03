@@ -33,7 +33,7 @@ def shaper(tmp_path, monkeypatch):
     home = tmp_path / "hermes"
     (home / "memories").mkdir(parents=True)
     (home / "memories" / "MEMORY.md").write_text(HEADER, encoding="utf-8")
-    monkeypatch.setattr(module, "_hermes_home", lambda: home)
+    monkeypatch.setattr(module, "_home", lambda: home)
     return module
 
 

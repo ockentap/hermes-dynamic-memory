@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.3 — 2026-12-03
+
+- **One name: Iskra.** The home resolver no longer falls back to
+  `hermes_constants`, `HERMES_HOME` or `~/.hermes`. It reads the Iskra runtime
+  (`iskra_constants`), then `ISKRA_HOME`, then `~/.iskra`. The legacy aliases
+  existed only as a guess about the fork rename; there is one runtime to target.
+
 ## 1.15.2 — 2026-12-03
 
 - **An older `Markers:` line is replaced, not treated as complete.** Some homes

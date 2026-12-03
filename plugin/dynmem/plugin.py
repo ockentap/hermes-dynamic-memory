@@ -44,13 +44,13 @@ from pathlib import Path
 
 PLUGIN_ID = "dynmem"
 
-def _hermes_home() -> Path:
+def _home() -> Path:
     """Resolve the active profile's home on EVERY call.
 
     A process can serve several profiles; os.environ read at import time is
     frozen to the launch profile and silently leaks the wrong memories dir
-    (teknium1 review 2026-10-29). dynmem_home.resolve_home() tries the fork's
-    iskra_constants first, then hermes_constants, then ISKRA_HOME/HERMES_HOME.
+    (teknium1 review 2026-10-29). dynmem_home.resolve_home() reads the Iskra
+    runtime: iskra_constants, then ISKRA_HOME, then ~/.iskra.
     """
     try:
         try:
@@ -59,11 +59,11 @@ def _hermes_home() -> Path:
             from dynmem_home import resolve_home
         return resolve_home()
     except Exception:
-        return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+        return Path.home() / ".iskra"
 
 
 def _memory_dir() -> Path:
-    return _hermes_home() / "memories"
+    return _home() / "memories"
 
 
 def _memory_md() -> Path:
@@ -72,8 +72,8 @@ def _memory_md() -> Path:
 
 # Module-level fallbacks exist only for import-time message strings; all
 # decision paths resolve through the functions above.
-HERMES_HOME = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
-MEMORY_DIR = HERMES_HOME / "memories"
+ISKRA_HOME = Path(os.environ.get("ISKRA_HOME", str(Path.home() / ".iskra")))
+MEMORY_DIR = ISKRA_HOME / "memories"
 MEMORY_MD = MEMORY_DIR / "MEMORY.md"
 # NOTE: ~/.hermes/memory-index.md was a short-lived experiment and was REMOVED.
 # MEMORY.md is the single source of truth for the keyword index. Do not
@@ -440,11 +440,11 @@ def _memory_relative(path: str) -> str | None:
 # ~/.hermes/state/.dynmem_rewrite_approved to allow a full
 # rewrite of MEMORY.md (e.g. rebuilding from a verified script).
 def _approval_file() -> Path:
-    return _hermes_home() / "state" / ".dynmem_rewrite_approved"
+    return _home() / "state" / ".dynmem_rewrite_approved"
 
 def _legacy_approval_file() -> Path:
     # pre-1.8 name; still honoured so an existing approval file keeps working
-    return _hermes_home() / "state" / ".memory_shaper_rewrite_approved"
+    return _home() / "state" / ".memory_shaper_rewrite_approved"
 
 def _rewrites_approved() -> bool:
     if os.environ.get("DYNMEM_ALLOW_REWRITE") == "1" or os.environ.get("MEMORY_SHAPER_ALLOW_REWRITE") == "1":
@@ -689,7 +689,7 @@ def ensure_memory_path_header() -> bool:
         new_lines.insert(insert_at, want)
     body = "\n".join(new_lines) + ("\n" if text.endswith("\n") or not text else "")
     try:
-        backup = _hermes_home() / "state" / "memory-header-backup.md"
+        backup = _home() / "state" / "memory-header-backup.md"
         backup.parent.mkdir(parents=True, exist_ok=True)
         if not backup.exists():
             backup.write_text(text, encoding="utf-8")

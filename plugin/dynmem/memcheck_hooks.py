@@ -29,7 +29,7 @@ PLUGIN_ID = "dynmem"
 _MAX_BODY_BYTES = 200_000
 
 
-def _hermes_home() -> Path:
+def _home() -> Path:
     try:
         try:
             from .dynmem_home import resolve_home
@@ -37,7 +37,7 @@ def _hermes_home() -> Path:
             from dynmem_home import resolve_home
         return resolve_home()
     except Exception:
-        return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+        return Path.home() / ".iskra"
 
 
 # Opt-in, default OFF. `register()` calls configure() with the plugin's own
@@ -94,7 +94,7 @@ def pre_llm_call(session_id: str = "", user_message: str = "", conversation_hist
     if (platform or "").lower() in memcheck.SKIP_PLATFORMS:
         return None
     try:
-        home = _hermes_home()
+        home = _home()
         message = user_message if isinstance(user_message, str) else ""
         turn = memcheck.human_turn(conversation_history, is_first_turn, message)
         state = memcheck.load_state(home)
@@ -133,7 +133,7 @@ def transform_llm_output(response_text: str = "", session_id: str = "", platform
         visible, raw_tag, misplaced = memcheck.split_tag(response_text)
         sample = memcheck.parse_tag(raw_tag or "")
 
-        home = _hermes_home()
+        home = _home()
         key = session_id or "default"
         state = memcheck.load_state(home)
         sess = memcheck.session_state(state, key)

@@ -69,7 +69,7 @@ def profile() -> str:
     return _profile
 
 
-def _hermes_home() -> Path:
+def _home() -> Path:
     try:
         try:
             from .dynmem_home import resolve_home
@@ -77,11 +77,11 @@ def _hermes_home() -> Path:
             from dynmem_home import resolve_home
         return resolve_home()
     except Exception:
-        return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+        return Path.home() / ".iskra"
 
 
 def state_path(home: Path | None = None) -> Path:
-    return Path(home or _hermes_home()) / STATE_DIR / STATE_SUBDIR / STATE_FILE
+    return Path(home or _home()) / STATE_DIR / STATE_SUBDIR / STATE_FILE
 
 
 def load_state(home: Path | None = None) -> dict:

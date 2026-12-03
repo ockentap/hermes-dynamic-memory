@@ -291,7 +291,7 @@ def _store(tmp_path: Path) -> Path:
 
 def test_pre_llm_call_injects_once(tmp_path, monkeypatch):
     home = _store(tmp_path)
-    monkeypatch.setattr(memcheck_hooks, "_hermes_home", lambda: home)
+    monkeypatch.setattr(memcheck_hooks, "_home", lambda: home)
     ctx = memcheck_hooks.pre_llm_call(
         session_id="s1", user_message="the gateway will not restart after a reboot",
         conversation_history=[], is_first_turn=True, platform="telegram")
@@ -316,7 +316,7 @@ def test_pre_llm_call_injects_once(tmp_path, monkeypatch):
 
 def test_transform_strips_and_logs_valid_sample(tmp_path, monkeypatch):
     home = _store(tmp_path)
-    monkeypatch.setattr(memcheck_hooks, "_hermes_home", lambda: home)
+    monkeypatch.setattr(memcheck_hooks, "_home", lambda: home)
     memcheck_hooks.pre_llm_call(session_id="s2", user_message="restart the gateway please",
                                 conversation_history=[], is_first_turn=True, platform="telegram")
     out = memcheck_hooks.transform_llm_output(
@@ -331,14 +331,14 @@ def test_transform_strips_and_logs_valid_sample(tmp_path, monkeypatch):
 
 def test_transform_returns_none_without_tag(tmp_path, monkeypatch):
     home = _store(tmp_path)
-    monkeypatch.setattr(memcheck_hooks, "_hermes_home", lambda: home)
+    monkeypatch.setattr(memcheck_hooks, "_home", lambda: home)
     assert memcheck_hooks.transform_llm_output(response_text="plain answer",
                                                session_id="s3", platform="telegram") is None
 
 
 def test_transform_is_still_stripped_when_validation_is_angry(tmp_path, monkeypatch):
     home = _store(tmp_path)
-    monkeypatch.setattr(memcheck_hooks, "_hermes_home", lambda: home)
+    monkeypatch.setattr(memcheck_hooks, "_home", lambda: home)
     out = memcheck_hooks.transform_llm_output(
         response_text='Answer.\n<mc t="2" verdict="banana" wrong="ghost.md">',
         session_id="s4", platform="telegram")
@@ -353,7 +353,7 @@ def test_transform_is_still_stripped_when_validation_is_angry(tmp_path, monkeypa
 def test_memcheck_is_off_until_configured(tmp_path, monkeypatch):
     """Default OFF: a fresh install must not spend output tokens on samples."""
     home = _store(tmp_path)
-    monkeypatch.setattr(memcheck_hooks, "_hermes_home", lambda: home)
+    monkeypatch.setattr(memcheck_hooks, "_home", lambda: home)
     monkeypatch.delenv("MEMCHECK_DISABLED", raising=False)
     memcheck_hooks.configure(False)
     try:

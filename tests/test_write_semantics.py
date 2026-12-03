@@ -36,7 +36,7 @@ def store(tmp_path, monkeypatch):
         (mem / name).write_text(f"# {name}\n\nbody\n", encoding="utf-8")
     (mem / "parent.md").write_text(
         f"child one two three four five {ARROW} child.md\n", encoding="utf-8")
-    monkeypatch.setattr(module, "_hermes_home", lambda: home)
+    monkeypatch.setattr(module, "_home", lambda: home)
     return module
 
 

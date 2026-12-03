@@ -25,34 +25,62 @@ def _load():
 home = _load()
 
 
-def _no_runtime(monkeypatch):
-    """Pretend the runtime module is missing, so the env fallback is exercised."""
+class _Runtime:
+    def __init__(self, value):
+        self._value = value
 
-    def _raise(name):
+    def get_hermes_home(self):
+        return self._value
+
+
+def _only(monkeypatch, available: dict):
+    """Make import_module resolve only the named runtimes."""
+
+    def _import(name):
+        if name in available:
+            return _Runtime(available[name])
         raise ImportError(name)
 
-    monkeypatch.setattr(home.importlib, "import_module", _raise)
+    monkeypatch.setattr(home.importlib, "import_module", _import)
 
 
-def test_iskra_home_env_is_used(monkeypatch):
-    _no_runtime(monkeypatch)
-    monkeypatch.setenv("ISKRA_HOME", "/srv/iskra")
+def test_iskra_runtime_wins(monkeypatch):
+    _only(monkeypatch, {"iskra_constants": "/srv/iskra", "hermes_constants": "/srv/hermes"})
     assert home.resolve_home() == Path("/srv/iskra")
 
 
-def test_default_is_dot_iskra(monkeypatch):
-    _no_runtime(monkeypatch)
+def test_hermes_runtime_still_resolves(monkeypatch):
+    """Upstream installs have no iskra_constants; they must keep working."""
+    _only(monkeypatch, {"hermes_constants": "/srv/hermes"})
+    assert home.resolve_home() == Path("/srv/hermes")
+
+
+def test_iskra_home_env_beats_hermes_home(monkeypatch):
+    _only(monkeypatch, {})
+    monkeypatch.setenv("ISKRA_HOME", "/srv/iskra")
+    monkeypatch.setenv("HERMES_HOME", "/srv/hermes")
+    assert home.resolve_home() == Path("/srv/iskra")
+
+
+def test_hermes_home_env_is_honoured(monkeypatch):
+    _only(monkeypatch, {})
     monkeypatch.delenv("ISKRA_HOME", raising=False)
-    assert home.resolve_home() == Path.home() / ".iskra"
+    monkeypatch.setenv("HERMES_HOME", "/srv/hermes")
+    assert home.resolve_home() == Path("/srv/hermes")
 
 
-def test_runtime_accessor_wins(monkeypatch):
-    """iskra_constants.get_hermes_home() is the profile-aware path."""
+def test_default_prefers_existing_dot_iskra(monkeypatch, tmp_path):
+    _only(monkeypatch, {})
+    monkeypatch.delenv("ISKRA_HOME", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setattr(home.Path, "home", lambda: tmp_path)
+    (tmp_path / ".iskra").mkdir()
+    assert home.resolve_home() == tmp_path / ".iskra"
 
-    class _Runtime:
-        @staticmethod
-        def get_hermes_home():
-            return "/srv/profile-main"
 
-    monkeypatch.setattr(home.importlib, "import_module", lambda name: _Runtime)
-    assert home.resolve_home() == Path("/srv/profile-main")
+def test_default_falls_back_to_dot_hermes(monkeypatch, tmp_path):
+    _only(monkeypatch, {})
+    monkeypatch.delenv("ISKRA_HOME", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setattr(home.Path, "home", lambda: tmp_path)
+    assert home.resolve_home() == tmp_path / ".hermes"

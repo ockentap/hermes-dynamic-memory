@@ -50,7 +50,7 @@ def _home() -> Path:
     A process can serve several profiles; os.environ read at import time is
     frozen to the launch profile and silently leaks the wrong memories dir
     (teknium1 review 2026-10-29). dynmem_home.resolve_home() reads the Iskra
-    runtime: iskra_constants, then ISKRA_HOME, then ~/.iskra.
+    module first, then the upstream Hermes module, then ISKRA_HOME/HERMES_HOME.
     """
     try:
         try:

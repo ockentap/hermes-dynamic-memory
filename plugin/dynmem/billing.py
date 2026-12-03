@@ -77,7 +77,8 @@ def _home() -> Path:
             from dynmem_home import resolve_home
         return resolve_home()
     except Exception:
-        return Path.home() / ".iskra"
+        iskra = Path.home() / ".iskra"
+        return iskra if iskra.is_dir() else Path.home() / ".hermes"
 
 
 def state_path(home: Path | None = None) -> Path:

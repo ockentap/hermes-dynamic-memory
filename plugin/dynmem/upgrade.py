@@ -62,7 +62,8 @@ def resolve_home() -> Path:
             from dynmem_home import resolve_home as _resolve
         return _resolve()
     except Exception:
-        return Path.home() / ".iskra"
+        iskra = Path.home() / ".iskra"
+        return iskra if iskra.is_dir() else Path.home() / ".hermes"
 
 
 def plugin_version(plugin_dir: Path | None = None) -> str:

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.15.4 — 2026-12-03
+
+- **Both runtimes resolve again.** 1.15.3 dropped the Hermes path entirely. The
+  rename explains why the module is missing on Iskra; it does not remove the
+  need to run on upstream Hermes, where `iskra_constants` does not exist. The
+  resolver now tries `iskra_constants` then `hermes_constants`, then
+  `ISKRA_HOME` then `HERMES_HOME`, and defaults to `~/.iskra` when that
+  directory exists, else `~/.hermes`.
+
 ## 1.15.3 — 2026-12-03
 
 - **One name: Iskra.** The home resolver no longer falls back to

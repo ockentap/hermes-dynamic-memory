@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.2 — 2026-12-03
+
+- **An older `Markers:` line is replaced, not treated as complete.** Some homes
+  predate the `!!!` marker and carry `Markers: !! never edit … · ! never prune`.
+  The migration used to skip any header with a `Markers:` line, so those homes
+  kept a legend that never mentioned `!!!`. It now requires the `!!!` wording,
+  replaces the old line in place, and leaves every route entry alone.
+
 ## 1.15.1 — 2026-12-03
 
 - **The home resolver now works in the container image.** Every dynmem module

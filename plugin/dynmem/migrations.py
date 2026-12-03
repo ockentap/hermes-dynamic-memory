@@ -85,10 +85,17 @@ _PATH_PREFIX = "# All memories are located in:"
 
 
 def _norm(line: str) -> str:
-    """Compare header lines without caring about spacing or the absolute path."""
+    """Compare header lines without caring about spacing or the absolute path.
+
+    The path line and the marker line are matched by their role, not their
+    text: an older header carries a stale path and a briefer legend without
+    the `!!!` entry, and both must be replaced by the canonical line.
+    """
     text = " ".join(line.split())
     if text.startswith(_PATH_PREFIX):
         return "<PATH LINE>"
+    if text.startswith("Markers:"):
+        return "<MARKERS LINE>"
     return text
 
 
@@ -116,7 +123,10 @@ def _add_index_header(home: Path, state: dict) -> None:
     except OSError:
         return
     lines = before.splitlines()
-    if any(line.strip().startswith("Markers:") for line in lines):
+    markers = next(
+        (line for line in lines if line.strip().startswith("Markers:")), ""
+    )
+    if "!!!" in markers and "standing rule" in markers:
         return
     if not any(_is_entry(line) for line in lines):
         return
@@ -132,7 +142,9 @@ def _add_index_header(home: Path, state: dict) -> None:
     # The path line is always the canonical one: an old home carries a stale
     # absolute path (or a profile that has since moved).
     merged = [
-        line if _norm(line) == "<PATH LINE>" else existing.get(_norm(line), line)
+        line
+        if _norm(line) in ("<PATH LINE>", "<MARKERS LINE>")
+        else existing.get(_norm(line), line)
         for line in canonical
     ]
     extras = [line for line in header if line.strip() and _norm(line) not in canonical_norms]
@@ -158,5 +170,5 @@ def _add_index_header(home: Path, state: dict) -> None:
 
 
 MIGRATIONS: list[Migration] = [
-    Migration("1.15.0", "index-header-marker-legend", _add_index_header),
+    Migration("1.15.2", "index-header-marker-legend", _add_index_header),
 ]

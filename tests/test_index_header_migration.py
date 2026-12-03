@@ -101,6 +101,29 @@ def test_idempotent(tmp_path):
     assert path.stat().st_mtime_ns == before
 
 
+OLD_MARKERS = (
+    "# All memories are located in: /opt/data/memories\n"
+    "Search order: 1) match keywords 2) grep the live files\n"
+    "Markers: !! never edit or move without asking · ! never prune · none normal.\n"
+    "keyword,keyword,keyword → file.md\n"
+    "one two three four five → topic.md\n"
+)
+
+
+def test_old_markers_line_is_replaced_not_duplicated(tmp_path):
+    """Headers written before the `!!!` marker existed carry a briefer legend."""
+    home = _home(tmp_path)
+    path = _write(home, OLD_MARKERS)
+
+    MIGRATION.apply(home, {})
+
+    text = path.read_text(encoding="utf-8")
+    assert text.count("Markers:") == 1
+    assert "Markers: !!! standing rule" in text
+    assert "Markers: !! never edit" not in text
+    assert "one two three four five → topic.md" in text
+
+
 def test_already_complete_header_is_untouched(tmp_path):
     home = _home(tmp_path)
     full = (EXAMPLES.read_text(encoding="utf-8")

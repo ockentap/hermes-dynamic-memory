@@ -72,6 +72,11 @@ Three rules make it work:
 it, an intact header, and validated entries (Unicode arrow, bare filenames, 5–20 keywords).
 `scripts/verify_index.py` checks the whole store, including Related edges.
 
+**Markers.** `!!!` on an index line pins that topic file into the first turn of every
+session; `!!` means no change without the user's approval; `!` means never prune. The
+plugin injects the marked files once (capped at 24 KB / 12 files, subagent sessions
+skipped, system prompt untouched), so the cost is zero until a line carries `!!!`.
+
 ---
 
 ## Measurements — November 2026

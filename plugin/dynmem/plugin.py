@@ -1474,6 +1474,19 @@ def register(ctx):
         ctx.register_hook("pre_llm_call", _billing_hook)
     except Exception:
         pass
+    # v1.15.0: `!!!` marks a standing rule — its topic file is pinned into the
+    # first turn of every session. Everything else stays pull-only, so this costs
+    # nothing until the user tags a line.
+    try:
+        try:
+            from . import always_read
+        except ImportError:
+            import always_read  # type: ignore[no-redef]
+        _always_get = getattr(ctx, "get_config", None)
+        always_read.configure(_always_get if callable(_always_get) else None)
+        ctx.register_hook("pre_llm_call", always_read.pre_llm_call)
+    except Exception as exc:  # pragma: no cover - environment dependent
+        _logger.warning("[dynmem] always-read NOT registered: %s", exc)
     # v1.14.0: carry plugin-owned guide updates and code migrations into homes
     # that already exist (the image seed only reaches fresh installs). register()
     # runs again after a plugin update reload, so this is where a home catches

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.15.0 — 2026-12-03
+
+- **`!!!` now does what the header promises.** The marker is folded into dynmem:
+  on the first turn of a session the plugin injects the topic files whose index
+  line starts with `!!!`. Settings live under `always_read.*` (`marker`,
+  `max_bytes` 24000, `max_files` 12, `header`); the system prompt is never
+  touched, subagent sessions are skipped, any error means no injection, and the
+  hook stands down while the standalone `memory-always-read` plugin is still
+  enabled so nothing is injected twice. Nothing is tagged by default — the cost
+  is zero until a line is marked.
+- **Existing homes get the marker legend.** Migration
+  `index-header-marker-legend` gives any dynmem index that predates the legend
+  the same canonical preamble a fresh home gets. Entries and user notes are
+  preserved, the old preamble is merged rather than replaced, a backup is
+  written under `state/dynmem/backups/`, and the index-preservation check must
+  pass. A stock-store or prose `MEMORY.md` is never touched.
+- Why this matters: the image seed only reaches a home with no index, so any
+  instance created before 2026-12-02 — and every upgraded home — carried
+  routable entries but no explanation of the `!!!` marker.
+
 ## 1.14.0 — 2026-12-02
 
 - **Installed homes now receive plugin-owned changes without a model rewrite.**

@@ -121,12 +121,13 @@ def index_text(store) -> tuple[str, dict[str, list[str]]]:
     return "\n".join(lines), table
 
 
-def _lexical_scores(store, question: str) -> list[tuple[float, str]]:
+def _lexical_scores(store, question: str, framing_stopwords=frozenset()) -> list[tuple[float, str]]:
     """Score index lines AND header references by IDF-weighted keyword overlap.
 
     A rare word ("basalt-2") must outrank a common one ("reports"), otherwise a
     question phrased with ordinary verbs routes to whichever memory happens to
-    use that verb.
+    use that verb. `framing_stopwords` (opt-in) downweights pure question-framing
+    words (recommend/suggest/resources/learn…) that carry no subject signal.
     """
     words = set(re.findall(r"[a-z0-9][a-z0-9_.\-/]{2,}", question.lower()))
     scored: list[tuple[float, str]] = []
@@ -154,7 +155,8 @@ def _lexical_scores(store, question: str) -> list[tuple[float, str]]:
         if not target.endswith(".md"):
             continue
         kws = [k.strip().lstrip("!") for k in re.split(r"[,\s]+", kw) if k.strip()]
-        score = sum(math.log(1 + n / df.get(k, 1)) for k in kws
+        score = sum(math.log(1 + n / df.get(k, 1)) * (0.2 if k in framing_stopwords else 1.0)
+                    for k in kws
                     if k in words or (len(k) > 3 and k in question.lower()))
         if score:
             scored.append((score, target))

@@ -31,14 +31,15 @@ _MAX_BODY_BYTES = 200_000
 
 def _home() -> Path:
     try:
-        try:
-            from .dynmem_home import resolve_home
-        except ImportError:
-            from dynmem_home import resolve_home
-        return resolve_home()
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
     except Exception:
-        iskra = Path.home() / ".iskra"
-        return iskra if iskra.is_dir() else Path.home() / ".hermes"
+        return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+
+
+# Back-compat alias: earlier call sites and tests reference _home; keep the old
+# name resolvable so nothing that imported _hermes_home breaks.
+_hermes_home = _home
 
 
 # Opt-in, default OFF. `register()` calls configure() with the plugin's own
@@ -129,6 +130,18 @@ def transform_llm_output(response_text: str = "", session_id: str = "", platform
     if (platform or "").lower() in memcheck.SKIP_PLATFORMS:
         return None
     if not isinstance(response_text, str) or "<mc" not in response_text.lower():
+        # No tag came back. If this turn carried an ask, that silence is itself
+        # evidence: log the miss (``note_missing``) so the compliance counter
+        # in memcheck_report sees it, and arm one bounded re-ask. A reply to a
+        # turn that was never asked stays a plain pass-through.
+        try:
+            _sess = memcheck.session_state(memcheck.load_state(_home()),
+                                           session_id or "default")
+        except Exception:
+            _sess = {}
+        if int(_sess.get("last_asked_turn") or 0) > 0:
+            note_missing(session_id=session_id, model=model, platform=platform,
+                         turn_id=turn_id)
         return None
     try:
         visible, raw_tag, misplaced = memcheck.split_tag(response_text)
@@ -198,6 +211,10 @@ def transform_llm_output(response_text: str = "", session_id: str = "", platform
         if sample.get("t") == "2":
             sess["last_verdict"] = sample.get("verdict")
             sess["last_asked_turn"] = 0
+        # A tag came back: the miss streak is over, so the bounded re-ask
+        # budget resets for the rest of the session.
+        sess["missing_reports"] = 0
+        sess["reask_pending"] = False
         memcheck.save_state(home, {**state, key: sess})
         return visible
     except Exception:
@@ -207,3 +224,60 @@ def transform_llm_output(response_text: str = "", session_id: str = "", platform
             return visible if visible != response_text else None
         except Exception:
             return None
+
+
+def note_missing(session_id: str = "", model: str = "", platform: str = "", turn_id: str = ""):
+    """Record one missing-report event and return whether to re-ask next turn.
+
+    Called by ``plugin._dynmem_transform_llm_output`` when the model never
+    returned the ``<mc>`` tag on a turn that carried an ask. Before this, a
+    missing tag left no trace at all — the compliance number in
+    ``memcheck_report`` (asked vs answered) is what makes a silent failure
+    visible, so the miss is logged as a ``{"missing": true}`` sample and one
+    bounded re-ask is armed. Re-asking stops after
+    ``memcheck.MISSING_REASK_MAX`` consecutive misses, so a model that never
+    reports still costs no more than the cap.
+
+    State lives where ``pre_llm_call`` already keeps it (``state.json``), so the
+    ask counter and the miss counter share one session record; the armed re-ask
+    is consumed by ``injection_for_turn`` on the next user turn.
+
+    Fail-open like every other hook: any error returns ``False`` and nothing is
+    raised.
+    """
+    if not _enabled():
+        return False
+    if (platform or "").lower() in memcheck.SKIP_PLATFORMS:
+        return False
+    try:
+        home = _home()
+        key = session_id or "default"
+        state = memcheck.load_state(home)
+        sess = memcheck.session_state(state, key)
+        misses = int(sess.get("missing_reports") or 0) + 1
+        sess["missing_reports"] = misses
+
+        record = {
+            "ts": int(time.time()),
+            "session": key,
+            "turn_id": turn_id,
+            "model": model,
+            "platform": platform,
+            "t": None,
+            "missing": True,
+            "miss_number": misses,
+            "user_tail": (list(sess.get("msgs") or []) or [""])[-1][:400],
+        }
+        memcheck.append_sample(home, record)
+
+        # Arm one bounded re-ask: the next user turn is offered the tag again.
+        # `last_asked_turn` keeps it inside the first-four window; the counter
+        # above bounds the total cost.
+        reask = misses <= int(getattr(memcheck, "MISSING_REASK_MAX", 2))
+        sess["reask_pending"] = bool(reask)
+        if reask:
+            sess["last_asked_turn"] = int(sess.get("last_asked_turn") or 0)
+        memcheck.save_state(home, {**state, key: sess})
+        return bool(reask)
+    except Exception:
+        return False

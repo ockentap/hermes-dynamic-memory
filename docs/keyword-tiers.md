@@ -80,9 +80,13 @@ python3 scripts/verify_index.py ~/.hermes/memories/MEMORY.md --tree --keywords
 - `scripts/split_memory.py` accepts `synapse_keywords` and per-engram `keywords`, validates them,
   writes them as each file's first line, and runs the validator with `--keywords` when the
   tree is complete.
-- **Not enforced at write time.** The dynmem plugin guards `MEMORY.md`; neuron files are
-  written with ordinary tools. A bad header is caught by the validator, not the hook — adding
-  that would mean intercepting every edit to every memory file.
+- **Enforced at write time** by `plugin/dynmem/tier_gate.py`: the plugin checks
+  each proposed route line and `keywords:` header against every other neuron at
+  the same tier. Existing keywords on the same file are grandfathered, so a
+  rewrite does not fail merely because it carries a legacy collision.
+- `scripts/keyword_gate.py` audits an existing store and exits non-zero on
+  same-tier cross-table collisions or within-table duplicates. Use it in CI
+  and before a migration.
 - The optimizer is a separate component in the Hermes tree
   (`agent/memory_optimization.py`); it owns the locked block and the neuron-term proposals.
 

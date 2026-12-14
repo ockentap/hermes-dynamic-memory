@@ -84,6 +84,12 @@ SAMPLES_FILE = "samples.jsonl"
 # report can still read the window before the last rotation.
 SAMPLES_MAX_BYTES = int(os.environ.get("MEMCHECK_SAMPLES_MAX_BYTES") or 5 * 1024 * 1024)
 
+# Missing-report handling: when a turn carried an ask but the model returned no
+# ``<mc>`` tag, the hook logs the miss and arms one re-ask on the next turn. At
+# most this many consecutive misses are re-asked, so a model that never reports
+# still costs no more than the cap. Set to 0 to log-only (no re-ask).
+MISSING_REASK_MAX = int(os.environ.get("MEMCHECK_MISSING_REASK_MAX") or 2)
+
 # --------------------------------------------------------------------------
 # Parsing
 # --------------------------------------------------------------------------
@@ -617,6 +623,12 @@ def injection_for_turn(turn: int, sess: dict, turn_min: int = DEFAULT_TURN_MIN,
         return None
     if turn == _T1_ONLY_TURN:
         return "1"
+    if sess.get("reask_pending"):
+        # A previous ask went unanswered (see memcheck_hooks.note_missing):
+        # offer the verdict tag one more time on this turn, bounded by the
+        # miss counter, instead of the usual once-and-done early stop.
+        sess["reask_pending"] = False
+        return "2"
     if sess.get("last_verdict") in {"ok", "wrong"}:
         return None
     if sess.get("last_asked_turn") == turn - 1 and sess.get("last_verdict") == "unsure":

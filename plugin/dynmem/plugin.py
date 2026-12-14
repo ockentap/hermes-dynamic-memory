@@ -44,6 +44,11 @@ from pathlib import Path
 
 PLUGIN_ID = "dynmem"
 
+try:
+    from . import tier_gate
+except ImportError:
+    import tier_gate
+
 def _home() -> Path:
     """Resolve the active profile's home on EVERY call.
 
@@ -96,6 +101,13 @@ MIN_COMMA_WORD_RATIO = 0.5
 # (or a single-word one) passed every check while the message promised otherwise.
 MIN_KEYWORDS = 5
 MAX_KEYWORDS = 20
+
+# Engram hard ceiling (bytes). Matches verify_index.MAX_ENGRAM_CHARS so the
+# write-time gate and the post-hoc audit agree on one number. An engram is ONE
+# subject, 2-6 KB target; over the ceiling the write is refused and the agent is
+# sent back to split by aspect or rewrite concisely (docs/engrams.md). This is a
+# hard block, not a warning: the oversized write never lands.
+ENGRAM_MAX_BYTES = 7000
 
 # `keywords → path` line shape (one keyword arrow entry).
 # Fix: [a-z0-9,\s-]+ to allow digits and hyphens inside keywords (e.g. dates, slugs)
@@ -310,13 +322,17 @@ def _other_parent(target: str, skip: str) -> str | None:
     return None
 
 
-def _index_line_semantics(content: str, exclude_line: str | None = None) -> str | None:
+def _index_line_semantics(content: str, exclude_line: str | None = None,
+                          pending_lines: tuple[str, ...] | list[str] = ()) -> str | None:
     """Cross-line invariants for a proposed index line.
 
     The format checks are line-local; these need the whole store. Every one of
     them used to be caught only by the offline validator, so duplicate targets,
     reused keywords and double-homed children accumulated in live stores while
     each individual write looked perfectly legal.
+
+    `pending_lines` lets a batch (`operations[]`) validate each proposed entry
+    against the ones before it in the same call, not only against disk.
     """
     parts = _route_parts(content.strip())
     if not parts:
@@ -327,6 +343,10 @@ def _index_line_semantics(content: str, exclude_line: str | None = None) -> str 
         return (f"[dynmem] target {target!r} does not exist in {memdir}. Write the topic "
                 "file first (write_file), then add its index line.")
     existing = _index_line_for(target, exclude_line=exclude_line)
+    for line in pending_lines:
+        p = _route_parts(line.strip())
+        if p and p[1] == target:
+            existing = existing or line.strip()
     if existing:
         return (f"[dynmem] {target} already has an index line:\n  {existing}\n"
                 "One line per topic file. Edit that line (memory replace) to add keywords "
@@ -345,6 +365,12 @@ def _index_line_semantics(content: str, exclude_line: str | None = None) -> str 
             continue
         for k in parts[0]:
             taken.setdefault(k, parts[1])
+    for line in pending_lines:
+        parts = _route_parts(line.strip())
+        if not parts:
+            continue
+        for k in parts[0]:
+            taken.setdefault(k, parts[1])
     for k in kws:
         if k in taken and taken[k] != target:
             return (f"[dynmem] keyword {k!r} already routes to {taken[k]!r} in the index. "
@@ -356,6 +382,37 @@ def _index_line_semantics(content: str, exclude_line: str | None = None) -> str 
                 "an index line or a parent edge, not both. Drop this index line, or remove "
                 f"the edge from {parent} first.")
     return None
+
+
+def _engram_size_problem(path: str, text: str) -> str | None:
+    """Hard-block an engram over the 7 KB ceiling; resend the agent to fix it.
+
+    Applies only to content files (engrams) — a router is bounded by its route
+    lines and validated separately. The refusal teaches the two sanctioned fixes
+    so the next write complies: rewrite concisely (one subject, conclusion first)
+    or split by aspect into neuron-routed siblings. Never truncate to fit.
+    """
+    size = len(text.encode("utf-8", errors="replace"))
+    if size <= ENGRAM_MAX_BYTES:
+        return None
+    name = Path(path).name
+    return (
+        f"[dynmem] engram refused: {name} would be {size} bytes, over the "
+        f"{ENGRAM_MAX_BYTES}-byte (7 KB) ceiling. An engram is ONE subject, "
+        "2-6 KB, conclusion first then the evidence that makes it true — never "
+        "a chronological log or a whole session transcript.\n"
+        "Fix it one of two ways, then write again:\n"
+        "  1. Rewrite concisely: state the conclusion / state of play in the "
+        "first paragraph; keep only commands, paths, values, ports, dates that "
+        "support it. Drop the narrative.\n"
+        "  2. Split by aspect: if the file answers two unrelated questions it is "
+        "two engrams. Separate the information streams into sibling files "
+        "<neuron>-<aspect>.md, each with its OWN route line in the neuron "
+        "(keywords unique inside that table). For an H2-structured file use "
+        "scripts/split_engram.py --store <store> --file <f> --neuron <n> --apply, "
+        "then scripts/clean_routes.py --store <store> --apply.\n"
+        "Do not pad or truncate to fit — split the subject or tighten the prose."
+    )
 
 
 def _router_problem(path: str, text: str) -> str | None:
@@ -378,7 +435,7 @@ def _router_problem(path: str, text: str) -> str | None:
             return ("[dynmem] this file is a synapse (a routing neuron); the write removes "
                     "every route line. Keep one 'keywords → child.md' line per child, or "
                     "delete the synapse deliberately.")
-        return None
+        return _engram_size_problem(path, text)
     if len(routes) < len(body):
         bad = [l for l in body if not ROUTE_LINE_RE.match(l)]
         return ("[dynmem] a synapse is a routing table: every non-comment line must be "
@@ -1071,6 +1128,9 @@ def handle_pre_tool_call(
                 problem = _router_problem(raw_path, text)
                 if problem:
                     return {"action": "block", "message": problem}
+                problem = tier_gate.check_store_write(_memory_dir(), _memory_dir() / rel, text)
+                if problem:
+                    return {"action": "block", "message": problem}
 
     if tool_name == "memory":
         # Same logic as before: enforce verbose + arrow rules on memory() calls.
@@ -1099,6 +1159,7 @@ def handle_pre_tool_call(
         # at :382-383 used to skip this entirely.
         operations = args.get("operations") or []
         if isinstance(operations, list) and len(operations) > 0:
+            pending_index_lines: list[str] = []
             # Re-run all checks on each operation element.
             for idx, op in enumerate(operations):
                 if not isinstance(op, dict):
@@ -1161,10 +1222,19 @@ def handle_pre_tool_call(
                                 f"Rules:\n"
                                 f"  - file.md is a BARE filename in ~/.hermes/memories/\n"
                                 f"  - 5-20 space-separated lowercase keywords\n"
-                                f"  - one line per topic file, no prose, no \u00a7 markers\n"
-                                f"  - Unicode arrow \u2192 ONLY (ASCII -> rejected)"
+                                f"  - one line per topic file, no prose, no § markers\n"
+                                f"  - Unicode arrow → ONLY (ASCII -> rejected)"
                             ),
                         }
+                    problem = _index_line_semantics(
+                        _cont,
+                        exclude_line=(_old if _act == "replace" and _old else None),
+                        pending_lines=pending_index_lines,
+                    )
+                    if problem:
+                        return {"action": "block",
+                                "message": f"[dynmem] Operation {idx}: " + problem}
+                    pending_index_lines.append(_cont)
                     continue
                 if not _looks_like_keywords(_cont):
                     ratio = _comma_word_ratio(_cont)

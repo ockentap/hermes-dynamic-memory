@@ -23,8 +23,12 @@ def test_operations_empty_bodies():
     result = handle_pre_tool_call("memory", args)
     assert result == {}, f"Expected passthrough for empty ops, got {result}"
 
-def test_operations_single_arrow():
+def test_operations_single_arrow(tmp_path, monkeypatch):
     """A single valid arrow operation should PASS."""
+    import plugin
+    (tmp_path / "java-jvm.md").write_text("# Java\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("# index\n", encoding="utf-8")
+    monkeypatch.setattr(plugin, "_memory_dir", lambda: tmp_path)
     args = {
         "operations": [
             {"action": "add", "content": "java jvm gradle jdk toolchain → java-jvm.md"},

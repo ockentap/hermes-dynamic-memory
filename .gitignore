@@ -17,3 +17,9 @@ env/
 .vscode/
 .idea/
 .DS_Store
+
+# Local benchmark data (datasets, generated stores, per-question results)
+benchmarks/
+
+# Runtime state written by the agent
+.hermes/

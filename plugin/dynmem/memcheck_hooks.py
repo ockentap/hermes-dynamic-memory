@@ -31,8 +31,11 @@ _MAX_BODY_BYTES = 200_000
 
 def _home() -> Path:
     try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
+        try:
+            from .dynmem_home import resolve_home
+        except ImportError:
+            from dynmem_home import resolve_home
+        return resolve_home()
     except Exception:
         return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
 
@@ -153,9 +156,13 @@ def transform_llm_output(response_text: str = "", session_id: str = "", platform
         sess = memcheck.session_state(state, key)
 
         entries, _lines = _load_index(home)
+        known = memcheck.memory_files(home) | set(entries)
         user_messages = list(sess.get("msgs") or [])
         used_files = (memcheck.split_targets(sess.get("last_opened"))
                       or memcheck.split_targets(sample.get("right")))
+        # Keep only real memory files: a skill or doc the turn happened to read
+        # is not a routing target and must not become a promotion candidate.
+        used_files = [f for f in used_files if os.path.basename(f) in known]
         sample["used_files"] = used_files
 
         bodies: dict[str, str] = {}
@@ -165,10 +172,10 @@ def transform_llm_output(response_text: str = "", session_id: str = "", platform
                      + memcheck.split_targets(sample.get("right"))
                      + used_files):
             base = os.path.basename(name)
-            if base in entries and base not in bodies:
+            if base in known and base not in bodies:
                 bodies[base] = _body(home, base)
 
-        problems = memcheck.validate(sample, entries, bodies, user_messages)
+        problems = memcheck.validate(sample, entries, bodies, user_messages, known=known)
         if misplaced:
             problems.append("text_after_tag")
         # A blamed word that also sits on the correct line is a collision, not a

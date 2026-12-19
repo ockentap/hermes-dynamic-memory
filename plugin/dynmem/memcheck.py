@@ -45,8 +45,9 @@ T1_TEMPLATE = (
     "opened = the memory file(s) you read for this request, comma-separated; "
     "rejected = any file you nearly read, or that competed with the one you chose; "
     'hook = the single word from my message that most attracted you to that line. '
-    "Use null for all three when nothing was opened or considered. Real filenames only. "
-    "Nothing outside the tag."
+    "Count only memory files (MEMORY.md or topic/engram files under memories/), not "
+    "skills, docs or code. Use null for all three when nothing was opened or considered. "
+    "Real filenames only. Nothing outside the tag."
 )
 
 # Turns 2-4: now the user has spoken, so a verdict is meaningful. `unsure` is
@@ -58,8 +59,8 @@ T2_TEMPLATE = (
     "verdict = ok if the memory you used still fits what I am asking; wrong if I corrected you, "
     "changed topic, or asked for something that memory does not cover; unsure if I gave no signal "
     "either way - answer unsure rather than guessing.\n"
-    "wrong = the file that misfired; right = the file that should have routed instead "
-    "(real filenames or null).\n"
+    "wrong = the memory file that misfired; right = the memory file that should have "
+    "routed instead (topic/engram filenames or null, never skills or docs).\n"
     "hook = the exact word from my earlier message that pulled you toward the wrong file, or null.\n"
     "fact = 8-15 words copied verbatim from the memory you relied on, or null.\n"
     "One line only. Nothing outside the tag."
@@ -204,8 +205,13 @@ def split_tag(text: str) -> tuple[str, str | None, bool]:
 
 def parse_tag(raw_tag: str) -> dict:  # heterogeneous: strings plus used_files
     attrs = parse_attrs(raw_tag or "")
+    kind = _nullish(attrs.get("t"))
+    # The model sometimes writes the conversation turn (`t="3"`, `t="14"`) where
+    # the template asks for the tag kind. Every kind past 1 is the verdict tail.
+    if kind and kind.isdigit() and int(kind) >= 2:
+        kind = "2"
     return {
-        "t": _nullish(attrs.get("t")),
+        "t": kind,
         "opened": _nullish(attrs.get("opened")),
         "rejected": _nullish(attrs.get("rejected")),
         "verdict": (_nullish(attrs.get("verdict")) or "").lower() or None,
@@ -272,9 +278,43 @@ def split_targets(value) -> list[str]:
 # Validation — every claim has to be checkable
 # --------------------------------------------------------------------------
 
+def memory_files(home: Path) -> set[str]:
+    """Real memory filenames in ``<home>/memories`` (index lines plus the
+    engrams and header files that live there without an index line of their own).
+
+    In the tiered layout only the top-level synapse has an index line; the
+    engram a read actually lands on is never in the index, so validating a
+    filename against index lines alone called every legitimate tier-3 read an
+    invented file.
+    """
+    out: set[str] = set()
+    try:
+        with os.scandir(Path(home) / "memories") as it:
+            for entry in it:
+                if entry.is_file() and entry.name.endswith(".md"):
+                    out.add(entry.name)
+    except OSError:
+        pass
+    return out
+
+
 def check_filename(name: str, entries: dict[str, list[str]]) -> bool:
     base = os.path.basename(name.strip())
     return base in entries
+
+
+def check_known(name: str, known: set[str]) -> bool:
+    return os.path.basename(name.strip()) in known
+
+
+def hook_traceable(hook: str, user_messages: list[str]) -> bool:
+    """`hook` must be a word the user actually typed (no keyword requirement)."""
+    if not hook:
+        return False
+    h = fold(hook).strip().strip(".,!?;:\"'()[]")
+    if not h:
+        return False
+    return any(h in fold(m) for m in user_messages or [])
 
 
 def check_hook(hook: str, user_messages: list[str], keywords: list[str]) -> bool:
@@ -333,18 +373,43 @@ def hook_shared(hook: str | None, wrong: list[str], right: list[str],
 
 
 def validate(sample: dict, entries: dict[str, list[str]], bodies: dict[str, str],
-             user_messages: list[str]) -> list[str]:
-    """Return a list of problems; empty means the sample is usable as evidence."""
+             user_messages: list[str], known: set[str] | None = None) -> list[str]:
+    """Return a list of problems; empty means the sample is usable as evidence.
+
+    ``known`` is the set of real memory filenames on disk (``memory_files``).
+    A file in ``known`` but not in ``entries`` is a legitimate tier-3 engram or
+    header-linked file: valid to read and to blame, just without an index line
+    of its own. Names that are neither are not memory claims — in ``opened`` /
+    ``rejected`` they are ignored (a skill or doc read is not a routing claim),
+    in ``wrong`` / ``right`` they are still an invented-file problem.
+    """
     problems: list[str] = []
     kind = sample.get("t")
     opened = split_targets(sample.get("opened"))
     rejected = split_targets(sample.get("rejected"))
     wrong = split_targets(sample.get("wrong"))
     right = split_targets(sample.get("right"))
+    known_all = set(entries) | set(known or ())
 
-    for name in opened + rejected + wrong + right:
-        if not check_filename(name, entries):
+    for name in wrong + right:
+        if not check_known(name, known_all):
             problems.append(f"unknown_file:{os.path.basename(name)}")
+
+    def routed_files(names: list[str]) -> list[str]:
+        return [f for f in names if check_known(f, known_all)]
+
+    def hook_ok(hook: str, files: list[str]) -> bool:
+        # An index-line file still needs the keyword check (the word must sit on
+        # the misfiring line). An engram/header file has no index line, so only
+        # traceability to the user's own message can be checked.
+        for f in files:
+            kws = entries.get(f)
+            if kws:
+                if check_hook(hook, user_messages, kws):
+                    return True
+            elif hook_traceable(hook, user_messages):
+                return True
+        return False
 
     if kind == "2":
         verdict = sample.get("verdict")
@@ -356,9 +421,12 @@ def validate(sample: dict, entries: dict[str, list[str]], bodies: dict[str, str]
             if not right:
                 problems.append("wrong_without_alternative")
             elif not any(names_target(user_messages[-1] if user_messages else "",
-                                      entries.get(f, [])) for f in right if f in entries):
+                                      entries.get(f, [])) or (check_known(f, known_all) and f not in entries)
+                         for f in right):
                 # "no, I meant X" with no X from the index is a refinement or a
                 # change of subject, not evidence that the keyword was wrong.
+                # An engram destination has no index line to check against, so
+                # its existence in memories/ is the whole check.
                 problems.append("correction_does_not_name_target")
         if sample.get("hook"):
             # On a `wrong` verdict the blamed word must be a keyword ON THE
@@ -366,17 +434,24 @@ def validate(sample: dict, entries: dict[str, list[str]], bodies: dict[str, str]
             # appears on the correct line explains nothing about the misfire,
             # and demoting it would delete a good keyword on the model's say-so.
             if verdict == "wrong":
-                blame = [f for f in wrong if f in entries]
+                blame = routed_files(wrong)
             else:
-                blame = [f for f in (wrong + right + opened) if f in entries]
+                blame = routed_files(wrong + right + opened
+                                     + split_targets(sample.get("used_files")))
             if not blame:
                 problems.append("hook_without_file")
-            elif not any(check_hook(sample["hook"], user_messages, entries.get(f, [])) for f in blame):
+            elif verdict == "wrong" and not any(
+                    check_hook(sample["hook"], user_messages, entries.get(f, []))
+                    for f in blame if f in entries) and not any(
+                    hook_traceable(sample["hook"], user_messages)
+                    for f in blame if f not in entries):
+                problems.append("hook_untraceable")
+            elif verdict != "wrong" and not hook_ok(sample["hook"], blame):
                 problems.append("hook_untraceable")
         if sample.get("fact"):
             # `fact` is quoted from the memory the model RELIED on, which on a
             # wrong verdict is the misfiring file, not the correct one.
-            candidates = wrong + right + opened + split_targets(sample.get("used_files"))
+            candidates = routed_files(wrong + right + opened + split_targets(sample.get("used_files")))
             owners = [f for f in candidates if f in bodies]
             if not owners:
                 problems.append("fact_without_file")
@@ -387,7 +462,8 @@ def validate(sample: dict, entries: dict[str, list[str]], bodies: dict[str, str]
         # Opening nothing is a legitimate outcome, not a fault: most turns do
         # not need a topic file. The t1 sample never votes in score() anyway —
         # it is there for `rejected` (near-miss files) and for `last_opened`.
-        if sample.get("hook") and not (rejected or opened):
+        findings = routed_files(opened) + routed_files(rejected)
+        if sample.get("hook") and not findings:
             problems.append("hook_without_file")
 
     return problems

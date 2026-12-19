@@ -151,11 +151,15 @@ def _yaml_load(config_path: Path):
     except Exception:
         pass
     try:
-        import hermes_yaml
-
-        return hermes_yaml.safe_load(text)
+        for module_name in ("iskra_yaml", "hermes_yaml"):
+            try:
+                module = __import__(module_name)
+                return module.safe_load(text)
+            except Exception:
+                continue
     except Exception:
-        return None
+        pass
+    return None
 
 
 def _standalone_enabled(home: Path) -> bool:

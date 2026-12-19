@@ -96,3 +96,19 @@ def test_patch_cannot_grow_a_line_past_twenty(shaper):
     assert result.get("action") == "block", result
     assert "21 keywords" in result.get("message", "")
 
+
+
+def test_engram_quoting_a_route_line_can_be_written(shaper):
+    """An engram documenting the format may quote a route line; writing it via
+    write_file must not be refused as a malformed synapse."""
+    path = shaper._memory_dir() / "quoted.md"
+    text = ("# Note\n\nThe index format is:\n"
+            "kw1 kw2 kw3 kw4 kw5 \u2192 child.md\n\nMore prose.\n")
+    result = shaper.handle_pre_tool_call("write_file", {"path": str(path), "content": text})
+    assert result == {}, result
+
+
+def test_memory_add_of_a_header_line_is_refused(shaper):
+    result = shaper.handle_pre_tool_call(
+        "memory", {"action": "add", "content": "# not an index entry"})
+    assert result.get("action") == "block", result

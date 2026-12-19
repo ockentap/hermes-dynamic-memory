@@ -453,3 +453,53 @@ def test_register_falls_back_when_hold_stream_is_unsupported(monkeypatch):
     plugin._register_memcheck(ctx)
     transform = [h for h in ctx.hooks if h[0] == "transform_llm_output"]
     assert transform, "transform hook must still be registered on an old host"
+
+
+# ------------------------------------------- tiered layout (engram files)
+
+def test_engram_file_is_a_valid_memory_file_without_an_index_line():
+    # Tier-3 engrams live in memories/ but never appear in MEMORY.md. Reading or
+    # blaming one is legitimate: only an index line being absent is not a fault.
+    known = set(ENTRIES) | {"gateway-restart-deep-dive.md"}
+    sample = memcheck.parse_tag('<mc t="1" opened="gateway-restart-deep-dive.md" rejected="" hook="gateway">')
+    problems = memcheck.validate(sample, ENTRIES, {}, ["restart the gateway"], known=known)
+    assert "unknown_file:gateway-restart-deep-dive.md" not in problems
+    assert problems == []
+
+
+def test_unlisted_opened_file_is_not_a_routing_claim():
+    # Skills, docs and code read during a turn are not memory claims; they are
+    # ignored rather than discarding the whole sample.
+    sample = memcheck.parse_tag('<mc t="1" opened="SKILL.md,docs/longmemeval.md" rejected="" hook="null">')
+    assert memcheck.validate(sample, ENTRIES, {}, ["look at the skill"], known=set(ENTRIES)) == []
+
+
+def test_invented_destination_is_still_flagged():
+    sample = memcheck.parse_tag(
+        '<mc t="2" verdict="wrong" wrong="thermostat-app.md" right="ghost.md" hook="radiator">')
+    problems = memcheck.validate(sample, ENTRIES, {}, ["radiator does nothing"], known=set(ENTRIES))
+    assert "unknown_file:ghost.md" in problems
+
+
+def test_fact_from_used_engram_file_validates():
+    known = set(ENTRIES) | {"gateway-restart-deep-dive.md"}
+    sample = memcheck.parse_tag(
+        '<mc t="2" verdict="ok" wrong="" right="" hook="" '
+        'fact="The gateway blocks restarting itself">')
+    sample["used_files"] = ["gateway-restart-deep-dive.md"]
+    problems = memcheck.validate(sample, ENTRIES, {"gateway-restart-deep-dive.md": BODY_A},
+                                 ["restart the gateway"], known=known)
+    assert problems == []
+
+
+def test_hook_can_resolve_via_used_files():
+    sample = memcheck.parse_tag('<mc t="2" verdict="ok" wrong="" right="" hook="gateway" fact="">')
+    sample["used_files"] = ["gateway-restart.md"]
+    problems = memcheck.validate(sample, ENTRIES, {}, ["restart the gateway"], known=set(ENTRIES))
+    assert problems == []
+
+
+def test_parse_tag_normalizes_turn_number_as_kind():
+    s = memcheck.parse_tag('<mc t="3" verdict="ok" wrong="" right="" hook="" fact="">')
+    assert s["t"] == "2"
+    assert memcheck.parse_tag('<mc t="1" opened="" rejected="" hook="">')["t"] == "1"

@@ -119,10 +119,9 @@ def normalise(store: pathlib.Path) -> dict[str, int]:
             before = len(kws)
             deduped = [k for k in kws if k not in used]
             stats["dropped"] += before - len(deduped)
-            if len(deduped) < MIN_KW:
-                # dropping every tier-wide repeat can leave a line that fails
-                # the 5-keyword floor; a duplicate keyword is the lesser defect
-                deduped = kws
+            # A collision is dropped, never restored: the line is topped up from
+            # the target name and title below instead, so the duplicate does not
+            # come back while the 5-keyword floor is still met.
             kws = deduped
             if len(kws) < MIN_KW:
                 extra = clean_kw(re.findall(r"[a-z][a-z0-9_.\-]{2,}", target[:-3].lower())

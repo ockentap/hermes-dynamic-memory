@@ -143,8 +143,12 @@ def _looks_like_keywords(text: str) -> bool:
     the structural check counts. Anything else still has to look like keywords
     rather than prose."""
     text = text.strip()
-    if not text or text.startswith('#'):
-        return True  # headers pass
+    if not text:
+        return True  # empty: caller handles it
+    if text.startswith('#'):
+        # A header line is never a valid memory() add; only an approved
+        # wholesale rewrite may put one in MEMORY.md.
+        return _rewrite_approved()
     if _validate_arrow_target(text):
         return True
     return _comma_word_ratio(text) >= MIN_COMMA_WORD_RATIO
@@ -415,19 +419,27 @@ def _engram_size_problem(path: str, text: str) -> str | None:
     )
 
 
+def _is_pure_router_body(text: str) -> bool:
+    """True when every non-comment line is a route line (a real synapse table)."""
+    body = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
+    return bool(body) and all(ROUTE_LINE_RE.match(l) for l in body)
+
+
 def _router_problem(path: str, text: str) -> str | None:
     """Return a blocking message when `text` is a malformed synapse, else None.
 
-    Content files (engrams) are free-form: if no line is a route line, the file
-    is treated as an engram and passes. But a file that IS a synapse must stay
-    one — losing its last route line would orphan its children.
+    Content files (engrams) are free-form: a file whose non-comment lines are
+    not all route lines is an engram and passes, even if it quotes a
+    route-shaped line as an example. But a file that IS a synapse (was a pure
+    routing table before the write) must stay one — losing its route lines would
+    orphan its children.
     """
     body = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
     routes = [(i, l) for i, l in enumerate(body, 1) if ROUTE_LINE_RE.match(l)]
     was_router = False
     try:
         old = Path(path).read_text(encoding="utf-8", errors="replace")
-        was_router = any(ROUTE_LINE_RE.match(l.strip()) for l in old.splitlines() if l.strip())
+        was_router = _is_pure_router_body(old)
     except OSError:
         pass
     if not routes:
@@ -437,10 +449,14 @@ def _router_problem(path: str, text: str) -> str | None:
                     "delete the synapse deliberately.")
         return _engram_size_problem(path, text)
     if len(routes) < len(body):
-        bad = [l for l in body if not ROUTE_LINE_RE.match(l)]
-        return ("[dynmem] a synapse is a routing table: every non-comment line must be "
-                f"'keyword keyword → child.md'. Offending line: {bad[0][:90]!r}. "
-                "Move prose into an engram and leave a route line here.")
+        if was_router:
+            bad = [l for l in body if not ROUTE_LINE_RE.match(l)]
+            return ("[dynmem] a synapse is a routing table: every non-comment line must be "
+                    f"'keyword keyword → child.md'. Offending line: {bad[0][:90]!r}. "
+                    "Move prose into an engram and leave a route line here.")
+        # Not a synapse before and not one now: an engram quoting a route line
+        # (docs, format examples) is content, not a malformed table.
+        return _engram_size_problem(path, text)
     seen: dict[str, str] = {}
     seen_targets: dict[str, int] = {}
     files = _store_files()

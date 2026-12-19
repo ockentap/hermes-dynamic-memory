@@ -42,10 +42,19 @@ _SETUP_CONTEXT = (
     "one read per recall, more tokens resident; stops scaling past ~50-60 memories.\n"
     "  fewer tokens   -> tiered index: index -> synapses -> engrams, 2-3 reads per recall, "
     "far fewer tokens; scales to hundreds.\n"
-    "Record the answer with: hermes config set plugins.entries.dynmem.settings.profile "
+    "Record the answer with: {cli} config set plugins.entries.dynmem.settings.profile "
     "requests|tokens\n"
     "Do not restructure the store before they answer. Ask once, in one short message."
 )
+
+
+def _cli_name() -> str:
+    """CLI name for the running host: `iskra` on the fork, `hermes` upstream."""
+    try:
+        __import__("iskra_constants")
+        return "iskra"
+    except Exception:
+        return "hermes"
 
 _MODE_LINES = {
     "requests": "[dynmem] profile: requests (flat index — one line per memory, one read per "
@@ -110,7 +119,7 @@ def setup_context(home: Path | None = None) -> str | None:
         return None
     if load_state(home).get("asked_at"):
         return None
-    return _SETUP_CONTEXT
+    return _SETUP_CONTEXT.format(cli=_cli_name())
 
 
 def mark_asked(home: Path | None = None) -> None:

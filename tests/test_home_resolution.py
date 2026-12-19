@@ -49,6 +49,17 @@ def test_iskra_runtime_wins(monkeypatch):
     assert home.resolve_home() == Path("/srv/iskra")
 
 
+def test_iskra_getter_is_get_iskra_home(monkeypatch):
+    """Iskra's module exposes get_iskra_home, not get_hermes_home."""
+    class _IskraRuntime:
+        def get_iskra_home(self):
+            return "/srv/iskra"
+
+    monkeypatch.setattr(home.importlib, "import_module",
+                        lambda name: _IskraRuntime() if name == "iskra_constants" else (_ for _ in ()).throw(ImportError(name)))
+    assert home.resolve_home() == Path("/srv/iskra")
+
+
 def test_hermes_runtime_still_resolves(monkeypatch):
     """Upstream installs have no iskra_constants; they must keep working."""
     _only(monkeypatch, {"hermes_constants": "/srv/hermes"})

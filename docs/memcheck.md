@@ -124,8 +124,9 @@ to catch the correction that arrives late.
 
 | Claim | Check | Rejection |
 |---|---|---|
-| `opened` / `rejected` / `wrong` / `right` | basename exists in the index | `unknown_file:<name>` |
-| `hook` | appears in one of the last 4 user messages **and** is a keyword **on the wrong line** | `hook_untraceable` |
+| `opened` / `rejected` | basename in the index or an existing `.md` under `memories/`; anything else (skills, docs, code) is not a routing claim and is ignored | — |
+| `wrong` / `right` | basename in the index or an existing `.md` under `memories/` | `unknown_file:<name>` |
+| `hook` | appears in one of the last 4 user messages **and** is a keyword **on the wrong line** (for an engram with no index line: traceable to a user message is the check) | `hook_untraceable` |
 | `fact` | ≥ 5 words, NFKD-folded, verbatim substring of the topic file | `fact_not_in_file` |
 | `verdict` | one of `ok` / `wrong` / `unsure`; `wrong` needs both files | `bad_verdict`, `wrong_without_file`, `wrong_without_alternative` |
 

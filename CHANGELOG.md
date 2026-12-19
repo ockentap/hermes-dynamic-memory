@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.15.5 — 2026-12-15
+
+- **memcheck accepts tiered stores.** Filenames were checked against index lines
+  only, so every read that landed on a tier-3 engram (or a header-linked file
+  with no index line) was rejected as `unknown_file` — in the token profile that
+  was most legitimate reads, leaving ~5% of samples usable. A claim now counts
+  as a memory file when the basename is in `MEMORY.md` **or** exists under
+  `memories/`; files outside both (skills, docs, code) in `opened`/`rejected`
+  are ignored as non-claims instead of discarding the sample; `wrong`/`right`
+  still flag an unknown file. Bodies for known engram files are loaded, and
+  `hook`/`fact` can resolve against the turn's `used_files`, so t2 no longer
+  fails with `hook_without_file` when t1 carried the opened list.
+- **`t` written as the conversation turn is read as the verdict tail.** The
+  model sometimes emits `t="3"`/`t="14"` where the template says `t="2"`; those
+  were counted as unknown kinds and dropped from the verdicts.
+- **Schema type for the two nested settings is `dict`, not `bool`.** The plugin
+  reads `memcheck.enabled` and `always_read.*` through the settings tree, but
+  `plugin.yaml` declared both as bool, so every fresh CLI process logged
+  "should be bool (got dict)" on load (~666 times overnight). The prompt text
+  now also asks for memory files only, never skills/docs/code.
+- **Engrams may quote a route line.** `_router_problem` treated any file
+  containing a route-shaped line as a synapse, so an engram documenting the
+  format (or `reports.md`) could not be written or patched — blocked as a
+  malformed table. Only a file that was a **pure** routing table before the
+  write must stay one; a mixed file is content and goes through the engram size
+  gate.
+- **`memory add` with header-shaped content is refused.** `_looks_like_keywords`
+  let any content starting with `#` pass the prose guard, so a header line could
+  be appended to MEMORY.md through the sanctioned `memory` tool. It now passes
+  only under an approved wholesale rewrite.
+- **`dynmem_home.resolve_home` uses Iskra's real getter.** It called
+  `iskra_constants.get_hermes_home()`, which does not exist on Iskra (it is
+  `get_iskra_home`); resolution only worked because the fork ships a
+  `hermes_constants` shim. It now tries `get_iskra_home` first.
+- **`always_read._yaml_load` reads `iskra_yaml`.** It only tried `hermes_yaml`,
+  which Iskra does not ship, so the standalone-plugin dedupe check silently
+  could not parse `config.yaml` and would double-inject if the old
+  `memory-always-read` plugin were enabled.
+- **The setup question names the right CLI** — `iskra config set` on the fork,
+  `hermes config set` upstream.
+- **`scripts/memwrite.py` normalise drops a colliding keyword instead of
+  restoring it.** When removing a tier-wide repeat left a line under the
+  5-keyword floor, the old fallback put the duplicate back, so the collision
+  survived. The duplicate is now dropped and the line is topped up from the
+  target name and title, as the test always expected.
+
 ## 1.15.4 — 2026-12-03
 
 - **Both runtimes resolve again.** 1.15.3 dropped the Hermes path entirely. The

@@ -21,16 +21,19 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
 import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from longmemeval_run import call_chat, load_key  # noqa: E402
+from longmemeval_run import call_chat, load_key, MODEL as R_MODEL, BASE as R_BASE  # noqa: E402
 from longmemeval_ingest import session_text  # noqa: E402
 
 WORKERS = 6
@@ -257,6 +260,137 @@ def assemble_subject_grouped(store: Path, qid: str) -> None:
     (store / "MEMORY.md").write_text(header + "\n".join(index_lines) + "\n", encoding="utf-8")
 
 
+class ProgressStore:
+    """Cross-process progress + per-session claim coordination.
+
+    Two ingest processes (different endpoints) can share one `--out` store:
+      - claim_{qid}_{sid}: O_EXCL claim file holding the owning pid; rewritten
+        to "done" once the engrams are on disk. A claim from a dead pid (or an
+        unreadable file) is stealable.
+      - _progress.json: merged under an flock so concurrent flushes never lose
+        sessions; flushed every 10 completions and at exit.
+    """
+
+    def __init__(self, out_root: Path):
+        self.out_root = out_root
+        self.pf = out_root / "_progress.json"
+        self.lock_path = out_root / "_progress.lock"
+        self.claim_dir = out_root / "_claims"
+        self.claim_dir.mkdir(parents=True, exist_ok=True)
+        self.pending: list[tuple[str, str]] = []
+        import threading
+        self._mutex = threading.Lock()
+
+    def _lock(self):
+        f = open(self.lock_path, "a+")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return f
+
+    def load(self) -> dict:
+        f = self._lock()
+        try:
+            return json.loads(self.pf.read_text(encoding="utf-8")) if self.pf.exists() else {}
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+            f.close()
+
+    def claim_path(self, qid: str, sid: str) -> Path:
+        return self.claim_dir / f"{qid}__{sid}.claim"
+
+    def claim_state(self, qid: str, sid: str) -> str | None:
+        """None (no claim), 'done', 'live' (held by a live process) or 'stale'."""
+        cp = self.claim_path(qid, sid)
+        try:
+            c = cp.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return None
+        except Exception:
+            return "stale"
+        if c == "done":
+            return "done"
+        try:
+            pid = int(c)
+        except Exception:
+            return "stale"
+        return "live" if (pid != os.getpid() and Path(f"/proc/{pid}").exists()) else "stale"
+
+    def claim(self, qid: str, sid: str) -> bool:
+        cp = self.claim_path(qid, sid)
+        for _ in range(3):
+            try:
+                fd = os.open(cp, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+                return True
+            except FileExistsError:
+                if self.claim_state(qid, sid) in ("done", "live"):
+                    return False
+                try:
+                    cp.unlink()
+                except FileNotFoundError:
+                    pass
+        return False
+
+    def record(self, qid: str, sid: str, flush: bool = False):
+        """Mark a session finished (engrams already written)."""
+        try:
+            self.claim_path(qid, sid).write_text("done", encoding="utf-8")
+        except Exception:
+            pass
+        with self._mutex:
+            self.pending.append((qid, sid))
+        if flush:
+            self.flush()
+
+    def flush(self):
+        # Take the batch under the mutex so a worker thread's append can never
+        # land between iterating `pending` and clearing it (that lost 7 progress
+        # records once: claims said 'done', _progress.json never listed them).
+        with self._mutex:
+            if not self.pending:
+                return
+            batch, self.pending = self.pending, []
+        f = self._lock()
+        try:
+            prog = json.loads(self.pf.read_text(encoding="utf-8")) if self.pf.exists() else {}
+            for qid, sid in batch:
+                lst = prog.setdefault(qid, [])
+                if sid not in lst:
+                    lst.append(sid)
+            tmp = self.pf.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(prog), encoding="utf-8")
+            os.replace(tmp, self.pf)
+        except BaseException:
+            with self._mutex:
+                self.pending = batch + self.pending
+            raise
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+            f.close()
+
+
+def curate_and_store(pstore: ProgressStore, key: str, qid: str, sid: str,
+                     date: str, txt: str) -> bool:
+    """Claim -> curate -> write -> record. False when another worker owned it."""
+    if not pstore.claim(qid, sid):
+        return False
+    store = pstore.out_root / qid
+    # A stolen stale claim may have left half-written files; start clean.
+    for f_old in store.glob(f"s-{sid}~*.md"):
+        try:
+            f_old.unlink()
+        except FileNotFoundError:
+            pass
+    try:
+        engrams = curate_session(key, date, txt)
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! {qid}/{sid} failed: {e!r}", flush=True)
+        engrams = []
+    write_session_engrams(store, qid, sid, date, engrams)
+    pstore.record(qid, sid)
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data", required=True)
@@ -275,50 +409,89 @@ def main() -> int:
     else:
         data = select_instances(data, args.select)
     out_root = Path(args.out); out_root.mkdir(parents=True, exist_ok=True)
-    pf = out_root / "_progress.json"
-    progress = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else {}
+    pstore = ProgressStore(out_root)
+    progress = pstore.load()
 
     tasks = []
     for inst in data:
         qid = inst["question_id"]
-        (out_root / qid).mkdir(parents=True, exist_ok=True)
+        store = out_root / qid
+        store.mkdir(parents=True, exist_ok=True)
         done = set(progress.get(qid, []))
         for i, sid in enumerate(inst["haystack_session_ids"]):
             if sid in done:
                 continue
+            st = pstore.claim_state(qid, sid)
+            if st == "done":
+                # Finished by a sibling process whose progress flush is pending.
+                pstore.pending.append((qid, sid))
+                continue
+            if st == "live":
+                continue  # a sibling worker owns this session right now
+            if st == "stale":
+                try:
+                    pstore.claim_path(qid, sid).unlink()
+                except FileNotFoundError:
+                    pass
+            # No valid claim: any engram files left for this session come from an
+            # interrupted run and may be half-written — redo it cleanly.
+            # (A sibling process booting at the same moment may unlink them too.)
+            for f_old in store.glob(f"s-{sid}~*.md"):
+                try:
+                    f_old.unlink()
+                except FileNotFoundError:
+                    pass
             tasks.append((qid, sid, inst["haystack_dates"][i], session_text(inst["haystack_sessions"][i])))
+    pstore.flush()
     total_sessions = sum(len(inst["haystack_session_ids"]) for inst in data)
     print(f"A1 ingest: {len(data)} instances, {len(tasks)} pending sessions "
-          f"({total_sessions - len(tasks)} already done), {args.workers} workers", flush=True)
+          f"({total_sessions - len(tasks)} already done), {args.workers} workers [{R_MODEL} @ {R_BASE}]", flush=True)
 
     t0 = time.time()
     completed = 0
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
-        futs = {ex.submit(curate_session, key, date, txt): (qid, sid, date)
+        futs = {ex.submit(curate_and_store, pstore, key, qid, sid, date, txt): (qid, sid)
                 for (qid, sid, date, txt) in tasks}
         for fut in as_completed(futs):
-            qid, sid, date = futs[fut]
+            qid, sid = futs[fut]
             try:
-                engrams = fut.result()
+                ok = fut.result()
             except Exception as e:  # noqa: BLE001
-                print(f"  ! {qid}/{sid} failed: {e!r}", flush=True)
-                engrams = []
-            write_session_engrams(out_root / qid, qid, sid, date, engrams)
-            progress.setdefault(qid, [])
-            if sid not in progress[qid]:
-                progress[qid].append(sid)
+                print(f"  ! {qid}/{sid} crashed: {e!r}", flush=True)
+                ok = False
+            if not ok:
+                continue
             completed += 1
             if completed % 10 == 0:
-                pf.write_text(json.dumps(progress), encoding="utf-8")
+                pstore.flush()
                 el = time.time() - t0
                 rate = completed / el if el else 0
                 eta = (len(tasks) - completed) / rate if rate else 0
                 print(f"  {completed}/{len(tasks)} sessions ({rate:.2f}/s, ETA {eta/60:.0f} min)", flush=True)
-    pf.write_text(json.dumps(progress), encoding="utf-8")
+    pstore.flush()
 
-    for inst in data:
-        assemble_subject_grouped(out_root / inst["question_id"], inst["question_id"])
-    print(f"A1 ingest complete: {len(data)} stores in {out_root} ({time.time()-t0:.0f}s)", flush=True)
+    # Finalize only when every session of every instance is recorded, and let
+    # exactly one process do the (sequential) store assembly.
+    prog = pstore.load()
+    remaining = [sid for inst in data for sid in inst["haystack_session_ids"]
+                 if sid not in set(prog.get(inst["question_id"], []))]
+    if remaining:
+        print(f"A1 ingest: worker done, {len(remaining)} sessions still pending (other workers)", flush=True)
+        return 0
+    lk = open(out_root / "_finalize.lock", "a+")
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    try:
+        marker = out_root / "_COMPLETE"
+        if not marker.exists():
+            for inst in data:
+                assemble_subject_grouped(out_root / inst["question_id"], inst["question_id"])
+            marker.write_text(datetime.now(timezone.utc).isoformat() + "\n", encoding="utf-8")
+            print(f"A1 ingest complete: {len(data)} stores in {out_root} ({time.time()-t0:.0f}s)", flush=True)
+        else:
+            print("A1 ingest: already complete (marker present)", flush=True)
+    finally:
+        fcntl.flock(lk, fcntl.LOCK_UN)
+        lk.close()
     return 0
 
 

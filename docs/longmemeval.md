@@ -359,3 +359,34 @@ knowledge-update hit 100%, and the named-entity/reader-temporal nudges closed
 the rest. The remaining multi-session 7/10 and the 429-pending 3 are the only
 open items.
 
+
+---
+
+## Parallel ingest across two free endpoints (2026-12-14)
+
+The 500-instance A1 ingest was split across two providers at once:
+OpenRouter (`meta/muse-ember-1.1:free`, 6 workers) + OpenCode Go
+(`muse-ember-1.1-free`, 6 workers). `longmemeval_ingest_a1.py` now carries
+`ProgressStore`: an `O_EXCL` claim file per `(qid, sid)` (pid inside, rewritten
+to `done` after the engram is on disk; a dead pid's claim is stealable) plus a
+`_progress.json` merged under an `flock` on `_progress.lock`, so any number of
+processes can share one `--out` store without double-curating. The last worker
+to finish every session takes `_finalize.lock`, assembles the subject-grouped
+stores and writes `_COMPLETE` (the cron monitor keys on that marker).
+Sessions with engram files but no progress record (killed run) are deleted and
+redone rather than trusted.
+
+Measured combined rate: ~0.27 sessions/s (vs 0.18/s single-endpoint), ETA ~12 h
+for the remaining ~11.5k sessions.
+
+### Completion note (2026-12-15 07:05)
+
+All 23,867 sessions finished across both endpoints (500 stores, 140,869
+engrams, 53,895 subject hubs, 816 MB). Both workers exited reporting 7 sessions
+"still pending": those 7 had claim files marked `done` and complete engram files
+but no `_progress.json` entry — a record/flush race where a worker thread
+appended to `pstore.pending` while `flush()` iterated and cleared it. Fixed with
+a mutex around pending-list append/take (and batch re-queue on write failure).
+A rerun reconciled the `done` claims into progress (0 pending tasks), assembled
+all 500 stores under the finalize lock, and wrote `stores-a1-full/_COMPLETE`;
+the `a1-ingest-wake` monitor now reports DONE and fires the full-500 retrieval.

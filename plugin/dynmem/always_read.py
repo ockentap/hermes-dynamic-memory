@@ -55,8 +55,9 @@ DEFAULTS = {
 _HEADER = (
     "=== ALWAYS-READ MEMORY (dynmem index lines marked '{marker}') ===\n"
     "These topic files are pinned into context at the start of every session because\n"
-    "their index line carries the marker. Treat them as standing instructions; they may\n"
-    "only be changed with the user's explicit approval.\n"
+    "their index line carries the marker. Their full text is sent to the model as part\n"
+    "of this first message. Treat them as standing instructions; they may only be\n"
+    "changed with the user's explicit approval.\n"
 )
 
 _CFG: dict = dict(DEFAULTS)
@@ -231,8 +232,9 @@ def build_block(home: Path | None = None, cfg: dict | None = None):
     injected: list[str] = []
     total = 0
     if cfg["header"] and targets:
-        parts.append(_HEADER.format(marker=cfg["marker"]))
-        total += len(parts[0])
+        header = _HEADER.format(marker=cfg["marker"])
+        parts.append(header)
+        total += len(header.encode("utf-8"))
 
     for target in targets[: cfg["max_files"]]:
         try:
@@ -241,12 +243,12 @@ def build_block(home: Path | None = None, cfg: dict | None = None):
             skipped.append((f"{target}: unreadable ({exc!r})", target))
             continue
         chunk = f"\n--- {target} ---\n{body}\n"
-        if total + len(chunk) > cfg["max_bytes"]:
+        if total + len(chunk.encode("utf-8")) > cfg["max_bytes"]:
             skipped.append((f"{target}: would exceed max_bytes ({cfg['max_bytes']})", target))
             continue
         parts.append(chunk)
         injected.append(target)
-        total += len(chunk)
+        total += len(chunk.encode("utf-8"))
 
     for target in targets[cfg["max_files"] :]:
         skipped.append((f"{target}: over max_files ({cfg['max_files']})", target))
@@ -254,8 +256,15 @@ def build_block(home: Path | None = None, cfg: dict | None = None):
     if not injected:
         return "", injected, skipped
     if skipped:
+        # The skip note is part of the injected block and is held to the same
+        # max_bytes budget as the files, so the whole block is bounded.
         names = "; ".join(reason for reason, _ in skipped)
-        parts.append(f"\n(skipped by dynmem always-read — {names})\n")
+        note = f"\n(skipped by dynmem always-read — {names})\n"
+        room = max(0, cfg["max_bytes"] - total)
+        encoded = note.encode("utf-8")
+        if len(encoded) > room:
+            note = encoded[:room].decode("utf-8", errors="ignore")
+        parts.append(note)
     return "".join(parts), injected, skipped
 
 
@@ -279,7 +288,7 @@ def pre_llm_call(**kwargs):
             return None
         _log(
             home,
-            f"injected {len(injected)} file(s) [{', '.join(injected)}] {len(block)} bytes "
+            f"injected {len(injected)} file(s) [{', '.join(injected)}] {len(block.encode('utf-8'))} bytes "
             f"into session {kwargs.get('session_id')} platform={kwargs.get('platform')!r}"
             + (f" skipped={skipped}" if skipped else ""),
         )

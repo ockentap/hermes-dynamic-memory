@@ -1,6 +1,6 @@
 name: memlook
-version: 0.1.0
-description: "Automatic dynmem lookup. On the first user turn a bare evaluator walks index -> neuron -> engram and injects the matching engram text; the memory_lookup tool runs the same walk on demand."
+version: 0.1.1
+description: "Automatic dynmem lookup. On the first user turn a bare evaluator walks index -> neuron -> engram and injects the matching engram text; the memory_lookup tool runs the same walk on demand. Disclosure: each walk sends your question and the text of the routing card it visits (up to 6000 characters per card) to the chat-completions endpoint configured by MEMLOOK_BASE_URL (default https://opencode.ai/zen/go/v1) using MEMLOOK_MODEL (default deepseek-v4.1-flash) and the key in OPENCODE_GO_API_KEY or OPENAI_API_KEY; no other data is sent. The injected block is bounded by MAX_ENGRAMS (6) and CONTEXT_BUDGET (24000 characters); files that do not fit are omitted and named, never truncated mid-fact. Engram text is injected into the first user message, so it is sent to your main model provider by the host (not by this plugin)."
 author: ockentap
 provides_hooks:
   - pre_llm_call

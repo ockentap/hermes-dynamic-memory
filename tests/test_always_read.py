@@ -199,3 +199,16 @@ def test_fail_open(tmp_path, monkeypatch):
     monkeypatch.setattr(ar, "build_block", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
 
     assert ar.pre_llm_call(is_first_turn=True, session_id="s") is None
+
+
+def test_whole_block_fits_max_bytes_including_skip_note(tmp_path):
+    home = _home(tmp_path)
+    _index(home, RULE + "!!!gone,missing,keyword,four,five \u2192 gone.md\n")
+    _topic(home, "rule.md", "x" * 500)
+    cfg = dict(ar.DEFAULTS, max_bytes=1000)
+
+    block, injected, skipped = ar.build_block(home, cfg)
+
+    assert injected == ["rule.md"]
+    assert len(block.encode("utf-8")) <= cfg["max_bytes"]
+    assert "full text is sent to the model" in block

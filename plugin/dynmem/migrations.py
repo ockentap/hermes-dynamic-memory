@@ -13,7 +13,8 @@ Rules for adding one:
   guide update or surface a notice for the local model instead.
 * The function receives ``(home, state)`` and must be idempotent: a crash after
   a partial write is retried on the next start.
-* Call ``upgrade.backup_file(home, path)`` before rewriting anything, and
+* Call ``upgrade.backup_file(home, path)`` before rewriting anything and treat a
+  ``None`` return as a failed backup (raise; never replace without one), and
   ``upgrade.verify_index_preserved(before, after)`` before replacing the index. A
   migration that would drop an entry line must raise instead of writing.
 * Record what it did in ``state`` only through the runner: the runner writes the
@@ -32,7 +33,8 @@ Example:
         missing = upgrade.verify_index_preserved(before, after)
         if missing:
             raise RuntimeError(f"would drop {len(missing)} entry line(s)")
-        upgrade.backup_file(home, index)
+        if upgrade.backup_file(home, index) is None:
+            raise RuntimeError("backup failed; index not rewritten")
         index.write_text(after, encoding="utf-8")
 
     MIGRATIONS = [Migration("1.14.0", "example", _example)]
@@ -99,9 +101,20 @@ def _norm(line: str) -> str:
     return text
 
 
-def _is_entry(line: str) -> bool:
+def _is_entry(line: str, upgrade_module=None) -> bool:
+    """A template anchor or a route-shaped line — never just an arrow in prose."""
     stripped = line.strip()
-    return "\u2192" in stripped or stripped.startswith(_ANCHOR_PREFIX)
+    if stripped.startswith(_ANCHOR_PREFIX):
+        return True
+    try:
+        if upgrade_module is None:
+            try:
+                from . import upgrade as upgrade_module
+            except ImportError:  # loaded as a top-level module (tests, scripted checks)
+                import upgrade as upgrade_module  # type: ignore[no-redef]
+        return bool(upgrade_module.is_route_line(stripped))
+    except Exception:
+        return False
 
 
 def _add_index_header(home: Path, state: dict) -> None:
@@ -157,7 +170,8 @@ def _add_index_header(home: Path, state: dict) -> None:
     if missing:
         raise RuntimeError(f"would drop {len(missing)} entry line(s): {missing[:2]}")
 
-    upgrade.backup_file(Path(home), index)
+    if upgrade.backup_file(Path(home), index) is None:
+        raise RuntimeError("backup failed; index not rewritten")
     fd, tmp = tempfile.mkstemp(dir=str(index.parent), prefix=".mem_header_")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

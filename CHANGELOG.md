@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.15.6 — 2026-12-20
+
+- **Guide sync never adopts a stranger.** A pre-existing `memories/` guide is
+  recorded as plugin-owned only when its bytes equal the shipped guide; a file
+  that differs (or a legacy `adopted` record from before this check) is recorded
+  as user-owned and is never replaced, only reported when it diverges. The user's
+  `archived memories/archived-memories.md` is never synced at all.
+- **A replacement needs a successful backup.** `_sync_guides` and the index-header
+  migration now check `backup_file()`'s return: if the backup copy could not be
+  written the original is left untouched and the home gets a `backup-failed`
+  notice; backup stamps no longer reuse an existing slot.
+- **The index is recognised by structure, not by any arrow.** `upgrade.is_route_line`
+  (also used by `verify_index_preserved`, `migrations._is_entry` and
+  `plugin._is_dynmem_index`) requires the route-line shape — optional marker,
+  5-20 keyword tokens without sentence punctuation, the arrow, a bare (or
+  relative) `.md` target. A prose MEMORY.md that happens to contain an arrow is
+  no longer mistaken for a dynmem index.
+- **The `!!!` block is bounded in bytes, note included.** `always_read.max_bytes`
+  now counts UTF-8 bytes for the header, files and the skipped-file note together,
+  and the injected header states that the full text of the marked files is sent to
+  the model as part of the first user message.
+- **memlook injection is bounded and disclosed.** `CONTEXT_BUDGET = 24000`
+  characters, `MAX_ENGRAMS = 6`, `MAX_QUEUE = 24`: over-budget engrams are omitted
+  whole and named in a note (never truncated mid-fact) instead of injecting every
+  picked file in full. README and `plugin.yaml` now disclose that each walk sends
+  the user's question and the visited routing card (up to 6000 chars) to the
+  configured `MEMLOOK_BASE_URL` endpoint (`opencode.ai/zen/go/v1` by default) and
+  that the injected engram text goes to the main model provider via the host.
+
 ## 1.15.5 — 2026-12-15
 
 - **memcheck accepts tiered stores.** Filenames were checked against index lines

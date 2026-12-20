@@ -163,3 +163,13 @@ def test_header_matches_the_shipped_template():
     anchor = next(i for i, line in enumerate(template) if line.strip().startswith("keyword,keyword,keyword"))
     expected = [line.replace("<MEMORIES_DIR>", "{memories_dir}") for line in template[:anchor] if not line.startswith("# Template line:")]
     assert list(mig.INDEX_HEADER) == expected
+
+
+def test_prose_with_arrow_is_not_an_index(tmp_path):
+    home = _home(tmp_path)
+    prose = "# My notes\n\nThe flow goes here \u2192 notes.md and stops.\n"
+    path = _write(home, prose)
+
+    MIGRATION.apply(home, {})
+
+    assert path.read_text(encoding="utf-8") == prose

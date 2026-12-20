@@ -76,6 +76,8 @@ it, an intact header, and validated entries (Unicode arrow, bare filenames, 5–
 session; `!!` means no change without the user's approval; `!` means never prune. The
 plugin injects the marked files once (capped at 24 KB / 12 files, subagent sessions
 skipped, system prompt untouched), so the cost is zero until a line carries `!!!`.
+The full text of each marked file is sent to the model as part of that first user
+message; files that do not fit the cap are named in the block instead of truncated.
 
 ---
 
@@ -298,12 +300,17 @@ and the raw tag. The file rotates at 5 MiB to `samples.jsonl.1`, keeping one pre
 
 `upgrade.py` (1.14.0) closes the stale-install gap for existing homes: the guides under
 `plugin/dynmem/guides/` are copied into `<home>/memories/` only while the installed bytes still
-match the sha the plugin last wrote or adopted, so a user-edited guide is never overwritten — it
-is reported to the local model once per session instead. Deterministic fixes live in
-`migrations.py` and run once per home with `backup_file()` and `verify_index_preserved()`
-available; a migration that cannot prove it kept every entry line must raise, and a failed one is
-retried on the next start. State: `state/dynmem/upgrade.json`. No model is asked to rewrite
-memory content.
+match the sha the plugin last wrote, so a user-edited guide is never overwritten — it is reported
+to the local model once per session instead. A file that already existed before the plugin (or
+was edited) is the user's, never adopted; ownership is taken only when the installed bytes are
+identical to the shipped guide. `archived memories/archived-memories.md` is the user's archive and
+is never synced. Every replacement requires a backup copy to succeed first (`backup_file()`
+returning a path); a failed backup leaves the original in place and is reported. Deterministic
+fixes live in `migrations.py` and run once per home with `backup_file()` and
+`verify_index_preserved()` available; a migration that cannot prove it kept every entry line must
+raise, and a failed one is retried on the next start. An index is recognised by its structure (a
+marker-optional 5–20 keyword list, the arrow, a bare `.md` target), never by any arrow appearing
+in prose. State: `state/dynmem/upgrade.json`. No model is asked to rewrite memory content.
 
 ---
 
@@ -361,6 +368,19 @@ python3 scripts/verify_index.py ~/.hermes/memories/MEMORY.md
 ```
 
 ## Also in this repo
+
+**Optional plugins (not installed by the catalog entry).** `plugin/memlook` (automatic keyword
+lookup), `plugin/memnotify` (a chat reaction) and `plugin/memoptimizer` live in the same
+repository but are separate plugins; the catalog entry's `subdir` installs `plugin/dynmem` only.
+
+- `memlook` calls a chat-completions endpoint configured by `MEMLOOK_BASE_URL` (default
+  `https://opencode.ai/zen/go/v1`, model `MEMLOOK_MODEL`, key from `OPENCODE_GO_API_KEY` or
+  `OPENAI_API_KEY`). **What is sent:** the user's question and the routing-card text of each
+  neuron it visits (up to 6000 characters per card). **What is not sent:** the picked engram
+  bodies are injected into the first user message for your main model provider by the host, not
+  posted to the memlook endpoint by this plugin. The injected block is bounded by `MAX_ENGRAMS`
+  (6) and `CONTEXT_BUDGET` (24000 characters); files that do not fit are omitted and named, never
+  truncated mid-fact. Remove or disable the plugin to stop the calls.
 
 - **Keyword tiers** — [`docs/keyword-tiers.md`](docs/keyword-tiers.md): every neuron carries its
   own keyword line, same 5–20 band, the first five locked to the optimizer. Unique within a tier,

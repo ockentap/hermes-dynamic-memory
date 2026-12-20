@@ -22,7 +22,9 @@ BASE = os.environ.get("MEMLOOK_BASE_URL", "https://opencode.ai/zen/go/v1")
 MODEL = os.environ.get("MEMLOOK_MODEL", "deepseek-v4.1-flash")
 MAX_TIER = 5          # index -> 3 neurons -> engram
 MAX_FILES = 3         # per hop
-CONTEXT_BUDGET = None  # no cap: every picked engram is injected in full
+MAX_ENGRAMS = 6       # engrams picked into one lookup (bounds the walk too)
+MAX_QUEUE = 24        # neurons queued for a routing call (bounds API calls)
+CONTEXT_BUDGET = 24000  # characters of engram text injected per block
 TIMEOUT = 25          # seconds; the hook budget is 30
 
 INDEX_SYSTEM = (
@@ -222,11 +224,11 @@ def walk(question: str, start: list[str] | None = None, already: set[str] | None
     hops.append(("main agent", picked))
     queue = [(f, 2) for f in picked]
     seen, engrams = set(picked), []
-    while queue:
+    while queue and len(engrams) < MAX_ENGRAMS:
         name, tier = queue.pop(0)
         kids = children(store, name)
         if not kids or tier >= MAX_TIER:
-            if not already or name not in already:
+            if (not already or name not in already) and name not in engrams:
                 engrams.append(name)
             continue
         try:
@@ -236,27 +238,42 @@ def walk(question: str, start: list[str] | None = None, already: set[str] | None
         got = ask(NODE_SYSTEM, f"CARD:\n{card[:6000]}\n\nQUESTION: {question}")
         hops.append((name, got))
         for child in got:
+            if len(queue) >= MAX_QUEUE:
+                break
             if child not in seen and (store / child).exists():
                 seen.add(child)
                 queue.append((child, tier + 1))
-    return {"files": engrams, "hops": hops, "calls": stats["calls"]}
+    return {"files": engrams[:MAX_ENGRAMS], "hops": hops, "calls": stats["calls"]}
 
 
 def context_for(files: list[str], budget: int | None = CONTEXT_BUDGET) -> str:
+    """Whole engram files up to *budget* characters; over-budget files are named, not cut.
+
+    The block is bounded: a file that would pass the cap is omitted (and listed
+    in a short note, itself held to the budget), so no injection is ever
+    truncated mid-fact and the total block stays within budget.
+    """
     store = _store()
-    parts = []
+    parts: list[str] = []
+    omitted: list[str] = []
     used = 0
     for name in files:
         try:
             text = (store / name).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if budget is not None and used + len(text) > budget:
-            text = text[: max(0, budget - used)] + "\n[... truncated; read the file for the rest]"
-        parts.append(f"### memory: {name}\n{text}")
-        used += len(text)
-        if budget is not None and used >= budget:
-            break
+        chunk = f"### memory: {name}\n{text}"
+        if budget is not None and used + len(chunk) > budget:
+            omitted.append(name)
+            continue
+        parts.append(chunk)
+        used += len(chunk)
+    if omitted:
+        note = ("[... omitted by memlook CONTEXT_BUDGET={}: {} — read with memory_lookup or "
+                "the file tool]").format(budget, ", ".join(omitted))
+        room = budget - used if budget is not None else len(note)
+        if room > 0:
+            parts.append(note[:room])
     return "\n\n".join(parts)
 
 

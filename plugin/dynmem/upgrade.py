@@ -121,12 +121,25 @@ def guide_files(bundled_dir: Path | None = None) -> list[tuple[str, Path]]:
 
 
 def backup_file(home: Path, path: Path, stamp: str | None = None) -> Path | None:
-    """Copy one file under state/dynmem/backups/<stamp>/<original relative path>."""
+    """Copy one file under state/dynmem/backups/<stamp>/<original relative path>.
+
+    Returns the backup path, or None when the copy failed — callers must not
+    replace the original unless this returned a path. A generated stamp never
+    reuses an existing slot, so two replacements in the same second cannot
+    overwrite each other's backup.
+    """
     try:
         rel = Path(path).resolve().relative_to(Path(home).resolve())
     except ValueError:
         rel = Path(path).name
-    target = Path(home) / BACKUP_SUBDIR / (stamp or time.strftime("%Y%m%d-%H%M%S")) / rel
+    if stamp is None:
+        base = time.strftime("%Y%m%d-%H%M%S")
+        stamp = base
+        attempt = 1
+        while (Path(home) / BACKUP_SUBDIR / stamp).exists():
+            stamp = f"{base}-{attempt}"
+            attempt += 1
+    target = Path(home) / BACKUP_SUBDIR / stamp / rel
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(Path(path).read_bytes())
@@ -136,13 +149,59 @@ def backup_file(home: Path, path: Path, stamp: str | None = None) -> Path | None
         return None
 
 
+# A guide path the plugin seeds once but the user owns thereafter: the archive
+# is written by the home's own archiver (dynmem-watchdog), not by the plugin.
+# The upgrade pass must never adopt, replace or report on it.
+USER_OWNED_GUIDES = frozenset({"archived memories/archived-memories.md"})
+
+_MARKER_PREFIX_RE = re.compile(r"^!{1,3}\s*")
+_ROUTE_TARGET_RE = re.compile(r"^(?:\.\./)*[A-Za-z0-9_][A-Za-z0-9_.\-]*\.md$")
+_ROUTE_KEYWORD_RE = re.compile(r"^[\w][\w.\-/:+*#'@%]*$")
+
+
+def is_route_line(line: str) -> bool:
+    """True only for an index route line: optional marker, keywords, arrow, .md.
+
+    A bare arrow somewhere in prose is not an entry. The left side must parse
+    as 5-20 keyword tokens without sentence punctuation and the right side must
+    be a bare (or relative) .md filename, so a stock prose MEMORY.md that
+    happens to use the arrow character is never mistaken for an index.
+    """
+    s = (line or "").strip()
+    if not s or s.startswith("#"):
+        return False
+    s = _MARKER_PREFIX_RE.sub("", s, count=1)
+    if s.count("\u2192") != 1:
+        return False
+    left, right = s.split("\u2192", 1)
+    target = right.strip()
+    if not _ROUTE_TARGET_RE.match(target):
+        return False
+    if any(ch in left for ch in ";:!?()[]{}<>\"'"):
+        return False
+    tokens = [token for token in re.split(r"[,\s]+", left.strip()) if token]
+    if not (5 <= len(tokens) <= 20):
+        return False
+    for token in tokens:
+        if token.endswith(".") or not _ROUTE_KEYWORD_RE.match(token):
+            return False
+    return True
+
+
 def index_entry_lines(text: str) -> list[str]:
     """Lines that carry a route or a marker line — the ones a migration must keep."""
     return [
         line
         for line in text.splitlines()
-        if "\u2192" in line or line.strip().startswith("!!!")
+        if is_route_line(line)
+        or line.strip().startswith("!!!")
+        or (line.strip().startswith("!") and "\u2192" in line)
     ]
+
+
+def is_index_text(text: str) -> bool:
+    """True when *text* is a dynmem index, judged by its structure."""
+    return any(is_route_line(line) for line in (text or "").splitlines())
 
 
 def verify_index_preserved(before: str, after: str) -> list[str]:
@@ -193,20 +252,52 @@ def migration_list() -> list:
         return []
 
 
+def _owned_guide(record: dict) -> bool:
+    """True when the plugin may replace this file.
+
+    Only files the plugin itself wrote (``updated``) or adopted *after* proving
+    they matched shipped bytes (``adopted`` with ``owned: true``) are owned.
+    A record from an older version that adopted any pre-existing file without
+    comparing it is treated as the user's file.
+    """
+    source = record.get("source")
+    if source == "updated":
+        return True
+    return source == "adopted" and record.get("owned") is True
+
+
 def _sync_guides(home: Path, state: dict, bundled_dir: Path | None) -> bool:
     memories = Path(home) / "memories"
     changed = False
     for rel, source in guide_files(bundled_dir):
+        if rel in USER_OWNED_GUIDES:
+            # The archive is user content even though the plugin ships a seed.
+            continue
         target = memories / rel
         bundled_sha = sha256_file(source)
         record = state.setdefault("guides", {}).get(rel)
         if record is None:
             if target.exists():
-                state["guides"][rel] = {
-                    "sha": sha256_file(target),
-                    "at": int(time.time()),
-                    "source": "adopted",
-                }
+                installed_sha = sha256_file(target)
+                if installed_sha == bundled_sha:
+                    # Identical to the shipped bytes: safe to treat as ours.
+                    state["guides"][rel] = {
+                        "sha": bundled_sha,
+                        "at": int(time.time()),
+                        "source": "adopted",
+                        "owned": True,
+                    }
+                else:
+                    # Pre-existing content that differs from the shipped guide:
+                    # this is the user's file, never adopt or overwrite it.
+                    state["guides"][rel] = {
+                        "sha": installed_sha,
+                        "at": int(time.time()),
+                        "source": "user",
+                        "owned": False,
+                    }
+                    _notice(state, "guide-diverged", rel,
+                            bundled_sha=bundled_sha, installed_sha=installed_sha)
                 changed = True
             # Absent file: not ours to install on a home that never had the seed.
             continue
@@ -217,6 +308,27 @@ def _sync_guides(home: Path, state: dict, bundled_dir: Path | None) -> bool:
             continue
         installed_sha = sha256_file(target)
         recorded_sha = record.get("sha")
+        if record.get("source") == "adopted" and "owned" not in record:
+            # Legacy record: adopted without comparing to shipped content. Prove
+            # ownership only when the bytes still match the shipped guide.
+            if installed_sha == bundled_sha:
+                record = state["guides"][rel] = {**record, "owned": True, "sha": bundled_sha}
+            else:
+                state["guides"][rel] = {**record, "source": "user", "owned": False}
+                _notice(state, "guide-diverged", rel,
+                        bundled_sha=bundled_sha, installed_sha=installed_sha)
+                changed = True
+                continue
+        if not _owned_guide(record):
+            # User-owned file: leave it alone; report only when it differs from
+            # what the plugin ships today.
+            if installed_sha == bundled_sha:
+                changed = _clear_notice(state, "guide-diverged", rel) or changed
+            else:
+                _notice(state, "guide-diverged", rel,
+                        bundled_sha=bundled_sha, installed_sha=installed_sha)
+                changed = True
+            continue
         if installed_sha != recorded_sha and bundled_sha != recorded_sha:
             # Both sides moved: leave the user's file untouched and report it.
             _notice(state, "guide-diverged", rel, bundled_sha=bundled_sha, installed_sha=installed_sha)
@@ -229,8 +341,13 @@ def _sync_guides(home: Path, state: dict, bundled_dir: Path | None) -> bool:
         if bundled_sha == recorded_sha:
             changed = _clear_notice(state, "guide-diverged", rel) or changed
             continue
-        # Local bytes are exactly what the plugin last wrote → safe to replace.
+        # Local bytes are exactly what the plugin last wrote → safe to replace,
+        # but only after a backup copy succeeded.
         backup = backup_file(home, target)
+        if backup is None:
+            _notice(state, "backup-failed", rel)
+            changed = True
+            continue
         try:
             target.write_bytes(source.read_bytes())
         except OSError as exc:  # pragma: no cover - environment dependent
@@ -240,9 +357,11 @@ def _sync_guides(home: Path, state: dict, bundled_dir: Path | None) -> bool:
             "sha": bundled_sha,
             "at": int(time.time()),
             "source": "updated",
-            "backup": str(backup) if backup else None,
+            "owned": True,
+            "backup": str(backup),
         }
         _clear_notice(state, "guide-diverged", rel)
+        _clear_notice(state, "backup-failed", rel)
         changed = True
     return changed
 
@@ -299,7 +418,8 @@ def notice_text(state: dict) -> str | None:
     diverged = [n["name"] for n in notices if n.get("code") == "guide-diverged"]
     missing = [n["name"] for n in notices if n.get("code") == "guide-missing"]
     failed = [n["name"] for n in notices if n.get("code") == "migration-failed"]
-    if not (diverged or missing or failed):
+    unbacked = [n["name"] for n in notices if n.get("code") == "backup-failed"]
+    if not (diverged or missing or failed or unbacked):
         return None
     lines = [
         "[dynmem] Upgrade notices — leave the local files alone unless the user asks.",
@@ -321,6 +441,11 @@ def notice_text(state: dict) -> str | None:
     if failed:
         lines.append(
             "Migration(s) failed and will retry on next start: " + ", ".join(failed) + "."
+        )
+    if unbacked:
+        lines.append(
+            "Update(s) skipped because the backup copy failed (original left in place): "
+            + ", ".join(unbacked) + "."
         )
     return "\n".join(lines)
 

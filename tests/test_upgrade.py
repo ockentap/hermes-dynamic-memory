@@ -183,3 +183,85 @@ def test_bundled_guides_match_the_repo_examples():
         reference = examples / rel
         assert reference.exists(), f"{rel} has no examples/memories counterpart"
         assert source.read_bytes() == reference.read_bytes(), f"{rel} drifted from examples/memories"
+
+
+def test_first_run_existing_file_that_differs_from_shipped_is_user_owned(tmp_path):
+    home = _home(tmp_path)
+    target = home / "memories" / GUIDE
+    target.write_text("my own edition", encoding="utf-8")
+    bundle = _bundle(tmp_path / "b1", {GUIDE: "shipped v1"})
+
+    state = up.run(home, bundled_dir=bundle, force=True)
+
+    assert target.read_text(encoding="utf-8") == "my own edition"
+    record = state["guides"][GUIDE]
+    assert record["source"] == "user"
+    assert record["owned"] is False
+    assert any(n["code"] == "guide-diverged" for n in state["notices"])
+
+    # A later shipped change still never overwrites the user's file.
+    up.run(home, bundled_dir=_bundle(tmp_path / "b2", {GUIDE: "shipped v2"}), force=True)
+    assert target.read_text(encoding="utf-8") == "my own edition"
+
+
+def test_legacy_adopted_record_is_not_trusted(tmp_path):
+    """Older state adopted any existing file without comparing to shipped bytes."""
+    home = _home(tmp_path)
+    target = home / "memories" / GUIDE
+    target.write_text("my own edition", encoding="utf-8")
+    state_file = home / "state" / "dynmem" / "upgrade.json"
+    state_file.parent.mkdir(parents=True)
+    state_file.write_text(
+        '{"version": "1.15.5", "guides": {"%s": {"sha": "%s", "source": "adopted"}}}'
+        % (GUIDE, up.sha256_file(target)),
+        encoding="utf-8",
+    )
+
+    state = up.run(home, bundled_dir=_bundle(tmp_path / "b2", {GUIDE: "shipped v2"}), force=True)
+
+    assert target.read_text(encoding="utf-8") == "my own edition"
+    assert state["guides"][GUIDE]["source"] == "user"
+    assert any(n["code"] == "guide-diverged" for n in state["notices"])
+
+
+def test_user_archive_is_never_synced(tmp_path):
+    archive = "archived memories/archived-memories.md"
+    home = _home(tmp_path)
+    target = home / "memories" / archive
+    target.parent.mkdir(parents=True)
+    target.write_text("my archive\none entry\n", encoding="utf-8")
+    bundle = _bundle(tmp_path / "b1", {archive: "shipped archive template"})
+
+    state = up.run(home, bundled_dir=bundle, force=True)
+
+    assert target.read_text(encoding="utf-8") == "my archive\none entry\n"
+    assert archive not in state.get("guides", {})
+    assert not state.get("notices")
+
+
+def test_backup_failure_blocks_replacement(tmp_path, monkeypatch):
+    home = _home(tmp_path)
+    target = home / "memories" / GUIDE
+    target.write_text("v1", encoding="utf-8")
+    up.run(home, bundled_dir=_bundle(tmp_path / "b1", {GUIDE: "v1"}))
+    monkeypatch.setattr(up, "backup_file", lambda *a, **k: None)
+
+    state = up.run(home, bundled_dir=_bundle(tmp_path / "b2", {GUIDE: "v2"}), force=True)
+
+    assert target.read_text(encoding="utf-8") == "v1"
+    assert any(n["code"] == "backup-failed" and n["name"] == GUIDE for n in state["notices"])
+
+
+def test_route_line_structure_not_any_arrow():
+    assert up.is_route_line("alpha beta gamma delta epsilon \u2192 topic.md")
+    assert up.is_route_line("!!! alpha beta gamma delta epsilon \u2192 topic.md")
+    assert not up.is_route_line("The flow goes here \u2192 topic.md")
+    assert not up.is_route_line("Step one: open files \u2192 notes.md")
+    assert not up.is_route_line("alpha beta gamma \u2192 topic.md")
+    assert not up.is_route_line("alpha beta gamma delta epsilon \u2192 notes.txt")
+    assert not up.is_index_text("a prose note about arrows\nwe use x \u2192 y here\n")
+    assert up.is_index_text("# index\nalpha beta gamma delta epsilon \u2192 topic.md\n")
+
+
+def test_legacy_comma_route_still_counts():
+    assert up.is_route_line("alpha,beta,gamma,delta,epsilon \u2192 one.md")

@@ -729,11 +729,43 @@ def _path_header_disabled() -> bool:
     return False
 
 
+_INDEX_MARKER_RE = re.compile(r"^!{1,3}\s*")
+_INDEX_TARGET_RE = re.compile(r"^(?:\.\./)*[A-Za-z0-9_][A-Za-z0-9_.\-]*\.md$")
+_INDEX_KEYWORD_RE = re.compile(r"^[\w][\w.\-/:+*#'@%]*$")
+
+
+def _is_index_route_line(line: str) -> bool:
+    """An index entry by shape: optional marker, 5-20 keywords, arrow, .md target.
+
+    Same predicate as ``upgrade.is_route_line``. A prose line that merely
+    contains an arrow is not an index entry, so a stock memory file is never
+    mistaken for a dynmem index by the path-header or header-migration code.
+    """
+    s = (line or "").strip()
+    if not s or s.startswith("#"):
+        return False
+    s = _INDEX_MARKER_RE.sub("", s, count=1)
+    if s.count("\u2192") != 1:
+        return False
+    left, right = s.split("\u2192", 1)
+    if not _INDEX_TARGET_RE.match(right.strip()):
+        return False
+    if any(ch in left for ch in ";:!?()[]{}<>\"'"):
+        return False
+    tokens = [token for token in re.split(r"[,\s]+", left.strip()) if token]
+    if not (MIN_KEYWORDS <= len(tokens) <= MAX_KEYWORDS):
+        return False
+    return all(
+        not token.endswith(".") and _INDEX_KEYWORD_RE.match(token)
+        for token in tokens
+    )
+
+
 def _is_dynmem_index(text: str) -> bool:
-    """True when *text* is a dynmem index: an arrow entry or the template line."""
+    """True when *text* is a dynmem index: a route-shaped line or template line."""
     for line in text.splitlines():
         s = line.strip()
-        if _is_template_target(s) or _is_arrow_line(s):
+        if _is_template_target(s) or _is_index_route_line(s):
             return True
     return False
 

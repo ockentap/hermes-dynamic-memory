@@ -146,3 +146,11 @@ def test_profile_path_is_resolved_per_call(shaper, monkeypatch, tmp_path):
     assert module.ensure_memory_path_header() is True
     text = (other / "memories" / "MEMORY.md").read_text(encoding="utf-8")
     assert f"# All memories are located in: {other / 'memories'}" in text
+
+
+def test_stock_store_with_arrow_in_prose_is_never_touched(shaper):
+    module, home, memdir = shaper
+    prose = "I draw a diagram: memory \u2192 context.\nThe flow is short \u2192 answer.md\n"
+    _write(memdir, prose)
+    assert module.ensure_memory_path_header() is False
+    assert (memdir / "MEMORY.md").read_text(encoding="utf-8") == prose
